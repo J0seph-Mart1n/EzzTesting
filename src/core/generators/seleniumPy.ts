@@ -88,12 +88,13 @@ function emitElementLookup(
 export const generateSeleniumPy: GeneratorFn = (steps, options) => {
   const fnName = toPythonIdentifier(options.testName, 'recorded_flow');
   const hasSensitive = steps.some((s) => s.isSensitive);
+  const hasScreenshot = steps.some((s) => s.type === 'screenshot');
   const hasSelect = steps.some((s) => s.type === 'select');
   const hasDblClick = steps.some((s) => s.type === 'dblclick');
   const hasPress = steps.some((s) => s.type === 'press');
 
   const lines: string[] = [];
-  if (hasSensitive) {
+  if (hasSensitive || hasScreenshot) {
     lines.push('import os');
   }
   lines.push('from selenium import webdriver');
@@ -141,6 +142,15 @@ export const generateSeleniumPy: GeneratorFn = (steps, options) => {
       case 'navigate':
         lines.push(`${bodyIndent}driver.get(${quotePythonString(step.url ?? 'about:blank')})`);
         break;
+      case 'goBack':
+        lines.push(`${bodyIndent}driver.back()`);
+        break;
+      case 'goForward':
+        lines.push(`${bodyIndent}driver.forward()`);
+        break;
+      case 'reload':
+        lines.push(`${bodyIndent}driver.refresh()`);
+        break;
       case 'click':
         lines.push(...emitElementLookup(step, 'clickable', bodyIndent, varName));
         lines.push(`${bodyIndent}${varName}.click()`);
@@ -177,6 +187,37 @@ export const generateSeleniumPy: GeneratorFn = (steps, options) => {
         lines.push(`${bodyIndent}${varName}.send_keys(${keyExpr})`);
         break;
       }
+      case 'scroll': {
+        const x = Math.round(step.scrollX ?? 0);
+        const y = Math.round(step.scrollY ?? 0);
+        lines.push(
+          `${bodyIndent}driver.execute_script("window.scrollTo(arguments[0], arguments[1]);", ${x}, ${y})`
+        );
+        break;
+      }
+      case 'screenshot': {
+        const filename = step.value?.trim() || 'screenshot.png';
+        lines.push(`${bodyIndent}os.makedirs("screenshots", exist_ok=True)`);
+        lines.push(
+          `${bodyIndent}driver.save_screenshot(${quotePythonString(`screenshots/${filename}`)})`
+        );
+        break;
+      }
+      case 'openNewTab':
+        lines.push(`${bodyIndent}driver.switch_to.new_window("tab")`);
+        lines.push(`${bodyIndent}driver.get(${quotePythonString(step.url ?? 'about:blank')})`);
+        break;
+      case 'switchWindow': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? 0));
+        lines.push(`${bodyIndent}wait.until(lambda d: len(d.window_handles) > ${idx})`);
+        lines.push(`${bodyIndent}driver.switch_to.window(driver.window_handles[${idx}])`);
+        break;
+      }
+      case 'closeWindow':
+        lines.push(`${bodyIndent}driver.close()`);
+        lines.push(`${bodyIndent}if driver.window_handles:`);
+        lines.push(`${bodyIndent}    driver.switch_to.window(driver.window_handles[-1])`);
+        break;
       case 'assertVisible':
         lines.push(...emitElementLookup(step, 'visible', bodyIndent, varName));
         lines.push(`${bodyIndent}assert ${varName}.is_displayed()`);

@@ -48,6 +48,7 @@ export const generateRobotBrowser: GeneratorFn = (steps, options) => {
 
   const firstNavigateIdx = steps.findIndex((s) => s.type === 'navigate');
   let openedPage = false;
+  const seenWindows = new Set<number>([0]);
 
   if (steps.length === 0) {
     lines.push(`${SEP}# Record interactions in the browser to generate Robot Browser steps.`);
@@ -82,6 +83,15 @@ export const generateRobotBrowser: GeneratorFn = (steps, options) => {
           lines.push(`${SEP}Go To${SEP}${escapeRobotArg(step.url ?? 'about:blank')}`);
         }
         break;
+      case 'goBack':
+        lines.push(`${SEP}Go Back`);
+        break;
+      case 'goForward':
+        lines.push(`${SEP}Go Forward`);
+        break;
+      case 'reload':
+        lines.push(`${SEP}Reload`);
+        break;
       case 'click':
         lines.push(`${SEP}Click${SEP}${selector}`);
         break;
@@ -112,6 +122,37 @@ export const generateRobotBrowser: GeneratorFn = (steps, options) => {
             `${SEP}Keyboard Key${SEP}press${SEP}${escapeRobotArg(step.key ?? 'Enter')}`
           );
         }
+        break;
+      case 'scroll': {
+        const x = Math.round(step.scrollX ?? 0);
+        const y = Math.round(step.scrollY ?? 0);
+        lines.push(`${SEP}Scroll To${SEP}vertical=${y}${SEP}horizontal=${x}`);
+        break;
+      }
+      case 'screenshot': {
+        const filename = (step.value?.trim() || 'screenshot.png').replace(/\.png$/i, '');
+        lines.push(`${SEP}Take Screenshot${SEP}filename=${escapeRobotArg(filename)}${SEP}fullPage=True`);
+        break;
+      }
+      case 'openNewTab': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? seenWindows.size));
+        seenWindows.add(idx);
+        lines.push(`${SEP}New Page${SEP}${escapeRobotArg(step.url ?? 'about:blank')}`);
+        break;
+      }
+      case 'switchWindow': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? 0));
+        if (!seenWindows.has(idx) && idx > 0) {
+          seenWindows.add(idx);
+          lines.push(`${SEP}Switch Page${SEP}NEW`);
+        } else {
+          lines.push(`${SEP}@{page_ids}=${SEP}Get Page Ids`);
+          lines.push(`${SEP}Switch Page${SEP}\${page_ids}[${idx}]`);
+        }
+        break;
+      }
+      case 'closeWindow':
+        lines.push(`${SEP}Close Page`);
         break;
       case 'assertVisible':
         lines.push(`${SEP}Wait For Elements State${SEP}${selector}${SEP}visible`);

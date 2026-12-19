@@ -128,6 +128,38 @@ function buildCommonKeywords(mode: 'browser' | 'selenium'): GeneratedProjectFile
       `${SEP}[Arguments]${SEP}\${url}`,
       `${SEP}Go To${SEP}\${url}`,
       '',
+      'Navigate Back',
+      `${SEP}Go Back`,
+      '',
+      'Navigate Forward',
+      `${SEP}Go Forward`,
+      '',
+      'Refresh Current Page',
+      `${SEP}Reload`,
+      '',
+      'Scroll Page To',
+      `${SEP}[Arguments]${SEP}\${x}${SEP}\${y}`,
+      `${SEP}Scroll To${SEP}vertical=\${y}${SEP}horizontal=\${x}`,
+      '',
+      'Capture Named Screenshot',
+      `${SEP}[Arguments]${SEP}\${filename}`,
+      `${SEP}Take Screenshot${SEP}filename=\${filename}${SEP}fullPage=True`,
+      '',
+      'Switch To New Browser Window',
+      `${SEP}Switch Page${SEP}NEW`,
+      '',
+      'Open New Browser Tab',
+      `${SEP}[Arguments]${SEP}\${url}`,
+      `${SEP}New Page${SEP}\${url}`,
+      '',
+      'Switch To Browser Window Index',
+      `${SEP}[Arguments]${SEP}\${index}`,
+      `${SEP}@{page_ids}=${SEP}Get Page Ids`,
+      `${SEP}Switch Page${SEP}\${page_ids}[\${index}]`,
+      '',
+      'Close Active Browser Window',
+      `${SEP}Close Page`,
+      '',
       'Close Test Session',
       `${SEP}Close Browser`,
       '',
@@ -157,6 +189,43 @@ function buildCommonKeywords(mode: 'browser' | 'selenium'): GeneratedProjectFile
     'Navigate To URL',
     `${SEP}[Arguments]${SEP}\${url}`,
     `${SEP}Go To${SEP}\${url}`,
+    '',
+    'Navigate Back',
+    `${SEP}Go Back`,
+    '',
+    'Navigate Forward',
+    `${SEP}Execute Javascript${SEP}window.history.forward();`,
+    '',
+    'Refresh Current Page',
+    `${SEP}Reload Page`,
+    '',
+    'Scroll Page To',
+    `${SEP}[Arguments]${SEP}\${x}${SEP}\${y}`,
+    `${SEP}Execute Javascript${SEP}window.scrollTo(\${x}, \${y});`,
+    '',
+    'Capture Named Screenshot',
+    `${SEP}[Arguments]${SEP}\${filename}`,
+    `${SEP}Capture Page Screenshot${SEP}\${filename}`,
+    '',
+    'Switch To Main Browser Window',
+    `${SEP}Switch Window${SEP}MAIN`,
+    '',
+    'Switch To New Browser Window',
+    `${SEP}Switch Window${SEP}NEW`,
+    '',
+    'Open New Browser Tab',
+    `${SEP}[Arguments]${SEP}\${url}`,
+    `${SEP}Execute Javascript${SEP}window.open('about:blank', '_blank');`,
+    `${SEP}Switch Window${SEP}NEW`,
+    `${SEP}Go To${SEP}\${url}`,
+    '',
+    'Switch To Browser Window Index',
+    `${SEP}[Arguments]${SEP}\${index}`,
+    `${SEP}@{handles}=${SEP}Get Window Handles`,
+    `${SEP}Switch Window${SEP}\${handles}[\${index}]`,
+    '',
+    'Close Active Browser Window',
+    `${SEP}Close Window`,
     '',
     'Wait And Click Element',
     `${SEP}[Arguments]${SEP}\${locator}`,
@@ -209,7 +278,17 @@ function buildPageActionsResource(
   const emitted = new Set<string>();
 
   for (const item of page.steps) {
-    if (item.step.type === 'navigate') {
+    if (
+      item.step.type === 'navigate' ||
+      item.step.type === 'goBack' ||
+      item.step.type === 'goForward' ||
+      item.step.type === 'reload' ||
+      item.step.type === 'scroll' ||
+      item.step.type === 'screenshot' ||
+      item.step.type === 'openNewTab' ||
+      item.step.type === 'switchWindow' ||
+      item.step.type === 'closeWindow'
+    ) {
       continue;
     }
     const kwName = actionKeywordTitle(page, item);
@@ -365,7 +444,8 @@ function buildPageActionsResource(
 function buildWorkflowResource(
   pages: PageModel[],
   steps: SemanticStep[],
-  flowSlug: string
+  flowSlug: string,
+  mode: 'browser' | 'selenium'
 ): GeneratedProjectFile {
   const pageBySlug = new Map(pages.map((p) => [p.slug, p]));
   const lines: string[] = [
@@ -378,6 +458,7 @@ function buildWorkflowResource(
   ];
 
   const definedKeywords = new Set<string>();
+  const seenWindows = new Set<number>([0]);
 
   for (const item of steps) {
     const gherkinName = item.gherkinSentence;
@@ -390,6 +471,68 @@ function buildWorkflowResource(
 
     if (item.step.type === 'navigate') {
       lines.push(`${SEP}Navigate To URL${SEP}${escapeRobotArg(item.step.url ?? 'about:blank')}`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'goBack') {
+      lines.push(`${SEP}Navigate Back`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'goForward') {
+      lines.push(`${SEP}Navigate Forward`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'reload') {
+      lines.push(`${SEP}Refresh Current Page`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'scroll') {
+      const x = Math.round(item.step.scrollX ?? 0);
+      const y = Math.round(item.step.scrollY ?? 0);
+      lines.push(`${SEP}Scroll Page To${SEP}${x}${SEP}${y}`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'screenshot') {
+      const rawName = item.step.value?.trim() || 'screenshot.png';
+      const argName = mode === 'browser' ? rawName.replace(/\.png$/i, '') : rawName;
+      lines.push(`${SEP}Capture Named Screenshot${SEP}${escapeRobotArg(argName)}`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'openNewTab') {
+      const idx = Math.max(0, Math.round(item.step.windowIndex ?? seenWindows.size));
+      seenWindows.add(idx);
+      lines.push(`${SEP}Open New Browser Tab${SEP}${escapeRobotArg(item.step.url ?? 'about:blank')}`);
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'switchWindow') {
+      const idx = Math.max(0, Math.round(item.step.windowIndex ?? 0));
+      if (mode === 'selenium' && idx === 0) {
+        lines.push(`${SEP}Switch To Main Browser Window`);
+      } else if (!seenWindows.has(idx) && idx > 0) {
+        seenWindows.add(idx);
+        lines.push(`${SEP}Switch To New Browser Window`);
+      } else {
+        lines.push(`${SEP}Switch To Browser Window Index${SEP}${idx}`);
+      }
+      lines.push('');
+      continue;
+    }
+
+    if (item.step.type === 'closeWindow') {
+      lines.push(`${SEP}Close Active Browser Window`);
       lines.push('');
       continue;
     }
@@ -527,7 +670,7 @@ export function generateRobotProject(
 
   const files: GeneratedProjectFile[] = [
     buildRobotTestSuite(model.testName, model.flowSlug, model.steps),
-    buildWorkflowResource(model.pages, model.steps, model.flowSlug),
+    buildWorkflowResource(model.pages, model.steps, model.flowSlug, mode),
     ...model.pages.map((p) => buildPageActionsResource(p, mode)),
     buildCommonKeywords(mode),
     ...model.pages.map((p) => buildLocatorsResource(p, mode)),

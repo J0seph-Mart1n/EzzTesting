@@ -39,8 +39,8 @@ export class HighlightOverlay {
     Object.assign(box.style, {
       position: 'fixed',
       boxSizing: 'border-box',
-      borderRadius: '4px',
-      transition: 'all 45ms ease-out',
+      borderRadius: '2px',
+      transition: 'all 40ms ease-out',
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
 
@@ -50,16 +50,17 @@ export class HighlightOverlay {
       position: 'fixed',
       maxWidth: '420px',
       padding: '3px 8px',
-      borderRadius: '4px',
+      borderRadius: '2px',
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       fontSize: '11px',
       lineHeight: '1.35',
       fontWeight: '600',
-      color: '#f8fafc',
+      color: '#fdfcf9',
+      backgroundColor: '#191815',
       whiteSpace: 'nowrap',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
-      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.35)',
+      boxShadow: '0 2px 8px rgba(25, 24, 21, 0.28)',
       pointerEvents: 'none',
     } satisfies Partial<CSSStyleDeclaration>);
 
@@ -86,9 +87,8 @@ export class HighlightOverlay {
       return;
     }
 
-    const borderColor = assertMode ? '#10b981' : '#f43f5e';
-    const fillColor = assertMode ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.12)';
-    const badgeBg = assertMode ? '#059669' : '#e11d48';
+    const borderColor = assertMode ? '#165a3b' : '#c83319';
+    const fillColor = assertMode ? 'rgba(22, 90, 59, 0.12)' : 'rgba(200, 51, 25, 0.11)';
 
     this.container.style.display = 'block';
 
@@ -106,9 +106,9 @@ export class HighlightOverlay {
         ? `${locatorText.slice(0, MAX_TOOLTIP_LEN - 1)}…`
         : locatorText;
 
-    const prefix = assertMode ? 'ASSERT  ' : '';
+    const prefix = assertMode ? 'ASSERT  ' : 'REC  ';
     this.tooltip.textContent = `${prefix}${truncated}`;
-    this.tooltip.style.backgroundColor = badgeBg;
+    this.tooltip.style.borderLeft = `3px solid ${borderColor}`;
 
     const tooltipHeight = 24;
     const placeAbove = rect.top > tooltipHeight + 8;

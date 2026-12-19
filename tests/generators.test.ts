@@ -332,4 +332,148 @@ describe('Multi-framework code generators', () => {
       expect(() => generateCode(fw, [], { testName: 'Empty' })).not.toThrow();
     }
   });
+
+  it('generates scroll, screenshot, switchWindow, and closeWindow across all 6 frameworks with zero sleeps', () => {
+    const multiWindowFlow: RecordedStep[] = [
+      { id: 'mw-1', timestamp: 100, type: 'navigate', url: 'https://app.example.com' },
+      { id: 'mw-2', timestamp: 200, type: 'scroll', scrollX: 0, scrollY: 720 },
+      { id: 'mw-3', timestamp: 300, type: 'screenshot', value: 'after_scroll.png' },
+      {
+        id: 'mw-4',
+        timestamp: 400,
+        type: 'click',
+        locators: {
+          xpath: "//a[normalize-space()='Open Docs']",
+          css: 'a.docs-link',
+          inShadowDom: false,
+          frameXPaths: [],
+        },
+      },
+      {
+        id: 'mw-5',
+        timestamp: 500,
+        type: 'switchWindow',
+        windowIndex: 1,
+        url: 'https://docs.example.com',
+      },
+      { id: 'mw-6', timestamp: 600, type: 'screenshot', value: 'docs_tab.png' },
+      { id: 'mw-7', timestamp: 700, type: 'closeWindow', windowIndex: 1 },
+      {
+        id: 'mw-8',
+        timestamp: 800,
+        type: 'switchWindow',
+        windowIndex: 0,
+        url: 'https://app.example.com',
+      },
+    ];
+
+    const pwTs = generateCode('playwright-ts', multiWindowFlow, { testName: 'Multi Tab' });
+    expect(pwTs).toContain('async ({ page, context })');
+    expect(pwTs).toContain('window.scrollTo(x, y)');
+    expect(pwTs).toContain('screenshots/after_scroll.png');
+    expect(pwTs).toContain('expect.poll(() => context.pages().length).toBeGreaterThan(1)');
+    expect(pwTs).toContain('await activePage.close();');
+
+    const pwPy = generateCode('playwright-py', multiWindowFlow, { testName: 'Multi Tab' });
+    expect(pwPy).toContain('window.scrollTo(x, y)');
+    expect(pwPy).toContain('screenshots/after_scroll.png');
+    expect(pwPy).toContain('context.wait_for_event("page")');
+    expect(pwPy).toContain('active_page.close()');
+
+    const selPy = generateCode('selenium-py', multiWindowFlow, { testName: 'Multi Tab' });
+    expect(selPy).toContain('window.scrollTo(arguments[0], arguments[1]);');
+    expect(selPy).toContain('driver.save_screenshot("screenshots/after_scroll.png")');
+    expect(selPy).toContain('driver.switch_to.window(driver.window_handles[1])');
+    expect(selPy).toContain('driver.close()');
+
+    const selJava = generateCode('selenium-java', multiWindowFlow, { testName: 'Multi Tab' });
+    expect(selJava).toContain('JavascriptExecutor');
+    expect(selJava).toContain('TakesScreenshot');
+    expect(selJava).toContain('getWindowHandles()');
+    expect(selJava).toContain('driver.close();');
+
+    const rbBrowser = generateCode('robot-browser', multiWindowFlow, { testName: 'Multi Tab' });
+    expect(rbBrowser).toContain('    Scroll To    vertical=720    horizontal=0');
+    expect(rbBrowser).toContain('    Take Screenshot    filename=after_scroll    fullPage=True');
+    expect(rbBrowser).toContain('    Switch Page    NEW');
+    expect(rbBrowser).toContain('    Close Page');
+
+    const rbSel = generateCode('robot-selenium', multiWindowFlow, { testName: 'Multi Tab' });
+    expect(rbSel).toContain('    Execute Javascript    window.scrollTo(0, 720);');
+    expect(rbSel).toContain('    Capture Page Screenshot    after_scroll.png');
+    expect(rbSel).toContain('    Switch Window    NEW');
+    expect(rbSel).toContain('    Close Window');
+    expect(rbSel).toContain('    Switch Window    MAIN');
+
+    for (const fw of FRAMEWORK_LIST) {
+      const out = generateCode(fw.id, multiWindowFlow, { testName: 'Multi Tab' });
+      expect(out).not.toMatch(/waitForTimeout|time\.sleep|Thread\.sleep|\bSleep\s{4}/);
+    }
+  });
+
+  it('generates goBack, goForward, and reload across all 6 frameworks', () => {
+    const historyFlow: RecordedStep[] = [
+      { id: 'h-1', timestamp: 100, type: 'navigate', url: 'https://app.example.com/a' },
+      { id: 'h-2', timestamp: 200, type: 'navigate', url: 'https://app.example.com/b' },
+      { id: 'h-3', timestamp: 300, type: 'goBack', url: 'https://app.example.com/a' },
+      { id: 'h-4', timestamp: 400, type: 'goForward', url: 'https://app.example.com/b' },
+      { id: 'h-5', timestamp: 500, type: 'reload', url: 'https://app.example.com/b' },
+    ];
+
+    expect(generateCode('playwright-ts', historyFlow, { testName: 'History' })).toContain(
+      'await page.goBack();\n  await page.goForward();\n  await page.reload();'
+    );
+    expect(generateCode('playwright-py', historyFlow, { testName: 'History' })).toContain(
+      'page.go_back()\n    page.go_forward()\n    page.reload()'
+    );
+    expect(generateCode('selenium-py', historyFlow, { testName: 'History' })).toContain(
+      'driver.back()\n        driver.forward()\n        driver.refresh()'
+    );
+    expect(generateCode('selenium-java', historyFlow, { testName: 'History' })).toContain(
+      'driver.navigate().back();\n      driver.navigate().forward();\n      driver.navigate().refresh();'
+    );
+    expect(generateCode('robot-browser', historyFlow, { testName: 'History' })).toContain(
+      '    Go Back\n    Go Forward\n    Reload'
+    );
+    const rbSel = generateCode('robot-selenium', historyFlow, { testName: 'History' });
+    expect(rbSel).toContain('    Go Back');
+    expect(rbSel).toContain('    Reload Page');
+  });
+
+  it('generates openNewTab cleanly across all 6 frameworks', () => {
+    const newTabFlow: RecordedStep[] = [
+      { id: 'nt-1', timestamp: 100, type: 'navigate', url: 'https://site-a.example.com' },
+      { id: 'nt-2', timestamp: 200, type: 'openNewTab', url: 'https://site-b.example.com', windowIndex: 1 },
+      {
+        id: 'nt-3',
+        timestamp: 300,
+        type: 'click',
+        locators: {
+          xpath: "//button[@id='continue']",
+          css: '#continue',
+          inShadowDom: false,
+          frameXPaths: [],
+        },
+      },
+    ];
+
+    expect(generateCode('playwright-ts', newTabFlow, { testName: 'New Tab' })).toContain(
+      'activePage = await context.newPage();\n  await activePage.goto("https://site-b.example.com");'
+    );
+    expect(generateCode('playwright-py', newTabFlow, { testName: 'New Tab' })).toContain(
+      'active_page = context.new_page()\n    active_page.goto("https://site-b.example.com")'
+    );
+    expect(generateCode('selenium-py', newTabFlow, { testName: 'New Tab' })).toContain(
+      'driver.switch_to.new_window("tab")\n        driver.get("https://site-b.example.com")'
+    );
+    expect(generateCode('selenium-java', newTabFlow, { testName: 'New Tab' })).toContain(
+      'driver.switchTo().newWindow(WindowType.TAB);\n      driver.get("https://site-b.example.com");'
+    );
+    expect(generateCode('robot-browser', newTabFlow, { testName: 'New Tab' })).toContain(
+      '    New Page    https://site-b.example.com'
+    );
+    expect(generateCode('robot-selenium', newTabFlow, { testName: 'New Tab' })).toContain(
+      "    Execute Javascript    window.open('about:blank', '_blank');\n    Switch Window    NEW\n    Go To    https://site-b.example.com"
+    );
+  });
 });

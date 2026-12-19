@@ -2,75 +2,89 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Edit3,
   Layers,
   Lock,
-  MousePointerClick,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import type { ActionType, RecordedStep } from '../../../core/types/ir';
 
 export interface StepListProps {
   steps: readonly RecordedStep[];
+  onStartRecording: () => void;
   onEditStep: (step: RecordedStep) => void;
   onDeleteStep: (stepId: string) => void;
   onReorderStep: (fromIndex: number, toIndex: number) => void;
 }
 
-const ACTION_BADGE_STYLES: Record<ActionType, { label: string; className: string }> = {
-  navigate: {
-    label: 'NAVIGATE',
-    className: 'bg-sky-500/15 text-sky-300 ring-sky-500/30',
-  },
-  click: {
-    label: 'CLICK',
-    className: 'bg-indigo-500/15 text-indigo-300 ring-indigo-500/30',
-  },
-  dblclick: {
-    label: 'DBLCLICK',
-    className: 'bg-violet-500/15 text-violet-300 ring-violet-500/30',
-  },
-  fill: {
-    label: 'FILL',
-    className: 'bg-amber-500/15 text-amber-300 ring-amber-500/30',
-  },
-  select: {
-    label: 'SELECT',
-    className: 'bg-cyan-500/15 text-cyan-300 ring-cyan-500/30',
-  },
-  check: {
-    label: 'CHECK',
-    className: 'bg-teal-500/15 text-teal-300 ring-teal-500/30',
-  },
-  uncheck: {
-    label: 'UNCHECK',
-    className: 'bg-slate-500/20 text-slate-300 ring-slate-500/30',
-  },
-  press: {
-    label: 'PRESS',
-    className: 'bg-fuchsia-500/15 text-fuchsia-300 ring-fuchsia-500/30',
-  },
-  assertVisible: {
-    label: 'ASSERT VIS',
-    className: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30',
-  },
-  assertText: {
-    label: 'ASSERT TEXT',
-    className: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30',
-  },
-  assertValue: {
-    label: 'ASSERT VAL',
-    className: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30',
-  },
+type ActionCategory = 'navigation' | 'interaction' | 'assertion';
+
+const ACTION_META: Record<ActionType, { label: string; category: ActionCategory }> = {
+  navigate: { label: 'GOTO', category: 'navigation' },
+  goBack: { label: 'BACK', category: 'navigation' },
+  goForward: { label: 'FORWARD', category: 'navigation' },
+  reload: { label: 'REFRESH', category: 'navigation' },
+  click: { label: 'CLICK', category: 'interaction' },
+  dblclick: { label: 'DBLCLICK', category: 'interaction' },
+  fill: { label: 'FILL', category: 'interaction' },
+  select: { label: 'SELECT', category: 'interaction' },
+  check: { label: 'CHECK', category: 'interaction' },
+  uncheck: { label: 'UNCHECK', category: 'interaction' },
+  press: { label: 'PRESS', category: 'interaction' },
+  scroll: { label: 'SCROLL', category: 'interaction' },
+  screenshot: { label: 'SCREENSHOT', category: 'assertion' },
+  openNewTab: { label: 'NEW TAB', category: 'navigation' },
+  switchWindow: { label: 'SWITCH TAB', category: 'navigation' },
+  closeWindow: { label: 'CLOSE TAB', category: 'navigation' },
+  assertVisible: { label: 'ASSERT VIS', category: 'assertion' },
+  assertText: { label: 'ASSERT TXT', category: 'assertion' },
+  assertValue: { label: 'ASSERT VAL', category: 'assertion' },
+};
+
+const CATEGORY_TAG_CLASS: Record<ActionCategory, string> = {
+  navigation: 'border-line-strong bg-tray text-ink-secondary',
+  interaction: 'border-line-strong bg-canvas text-ink',
+  assertion: 'border-assert-border bg-assert-soft text-assert-text',
+};
+
+const CATEGORY_STRIPE_CLASS: Record<ActionCategory, string> = {
+  navigation: 'border-l-2 border-l-line-strong',
+  interaction: 'border-l-2 border-l-transparent',
+  assertion: 'border-l-2 border-l-assert-text',
 };
 
 function getPrimaryTargetText(step: RecordedStep): string {
   if (step.type === 'navigate') {
     return step.url ?? 'about:blank';
   }
+  if (step.type === 'goBack') {
+    return step.url ? `Back → ${step.url}` : 'Browser Back';
+  }
+  if (step.type === 'goForward') {
+    return step.url ? `Forward → ${step.url}` : 'Browser Forward';
+  }
+  if (step.type === 'reload') {
+    return step.url ? `Reload ${step.url}` : 'Reload Current Page';
+  }
+  if (step.type === 'scroll') {
+    return `window.scrollTo(${Math.round(step.scrollX ?? 0)}, ${Math.round(step.scrollY ?? 0)})`;
+  }
+  if (step.type === 'screenshot') {
+    return `screenshots/${step.value?.trim() || 'screenshot.png'}`;
+  }
+  if (step.type === 'openNewTab') {
+    return step.url ?? 'about:blank';
+  }
+  if (step.type === 'switchWindow') {
+    const label = `Window #${(step.windowIndex ?? 0) + 1}`;
+    return step.url ? `${label} — ${step.url}` : label;
+  }
+  if (step.type === 'closeWindow') {
+    return `Close Window #${(step.windowIndex ?? 0) + 1}`;
+  }
   const loc = step.locators;
   if (!loc) {
-    return step.key ? `Key: ${step.key}` : '(page)';
+    return step.key ? `Keyboard: ${step.key}` : '(document)';
   }
   if (loc.inShadowDom) {
     return loc.css;
@@ -84,7 +98,7 @@ function getPrimaryTargetText(step: RecordedStep): string {
   return loc.xpath;
 }
 
-function getActiveStrategyBadge(step: RecordedStep): string | null {
+function getActiveStrategyLabel(step: RecordedStep): string | null {
   if (!step.locators) {
     return null;
   }
@@ -102,64 +116,96 @@ function getActiveStrategyBadge(step: RecordedStep): string | null {
 
 export function StepList({
   steps,
+  onStartRecording,
   onEditStep,
   onDeleteStep,
   onReorderStep,
 }: StepListProps) {
   if (steps.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center px-6 py-10 text-center">
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900 ring-1 ring-slate-800">
-          <MousePointerClick className="h-5 w-5 text-indigo-400" />
+      <div className="p-4">
+        <div
+          role="status"
+          className="rounded-[3px] border border-line bg-paper p-4"
+        >
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-widest text-ink-muted">
+            Standby // 0 Steps Captured
+          </p>
+          <h2 className="mt-1.5 text-sm font-semibold text-ink">
+            Ready to record a browser flow
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+            Interactions normalize into framework-agnostic IR with validated XPaths, then export
+            as a 3-layer Gherkin project or single script.
+          </p>
+
+          <ol className="mt-3 space-y-1.5 border-t border-line pt-3 text-xs text-ink-secondary">
+            <li className="flex items-baseline gap-2">
+              <span className="font-mono text-[10px] font-semibold text-ink-muted">01</span>
+              <span>Enter a URL above and click <strong className="font-semibold text-ink">Launch</strong>, or record the active tab.</span>
+            </li>
+            <li className="flex items-baseline gap-2">
+              <span className="font-mono text-[10px] font-semibold text-ink-muted">02</span>
+              <span>Click, fill inputs, or toggle <strong className="font-semibold text-ink">Assert</strong> to verify page text.</span>
+            </li>
+            <li className="flex items-baseline gap-2">
+              <span className="font-mono text-[10px] font-semibold text-ink-muted">03</span>
+              <span>Switch to <strong className="font-semibold text-ink">Code</strong> to preview and download a 3-layer <code className="font-mono text-[11px] text-ink">.zip</code>.</span>
+            </li>
+          </ol>
+
+          <button
+            type="button"
+            onClick={onStartRecording}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-[3px] border border-rec bg-rec px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rec-hover active:translate-y-px cursor-pointer"
+          >
+            <span className="h-2 w-2 rounded-full bg-white" />
+            <span>Start Recording Active Tab</span>
+          </button>
         </div>
-        <h2 className="text-sm font-medium text-slate-200">No steps recorded yet</h2>
-        <p className="mt-1 max-w-[260px] text-xs leading-relaxed text-slate-400">
-          Enter a target URL above and click <strong className="text-slate-200">Open &amp; Record</strong>, or click{' '}
-          <strong className="text-slate-200">Record Tab</strong> to capture clicks, inputs, and assertions on the active page.
-        </p>
       </div>
     );
   }
 
   return (
-    <ol className="divide-y divide-slate-800/80">
+    <ol className="divide-y divide-line bg-paper">
       {steps.map((step, index) => {
-        const badge = ACTION_BADGE_STYLES[step.type];
+        const meta = ACTION_META[step.type];
         const primaryTarget = getPrimaryTargetText(step);
-        const strategyLabel = getActiveStrategyBadge(step);
+        const strategyLabel = getActiveStrategyLabel(step);
         const frameCount = step.locators?.frameXPaths.length ?? 0;
 
         return (
           <li
             key={step.id}
-            className="group flex items-start gap-2 px-3 py-2.5 transition hover:bg-slate-900/70"
+            className={`group flex items-start gap-2 px-3 py-2 transition-colors hover:bg-canvas/70 ${CATEGORY_STRIPE_CLASS[meta.category]}`}
           >
-            <span className="mt-0.5 w-5 shrink-0 font-mono text-[10px] font-medium text-slate-500">
+            <span className="mt-0.5 w-5 shrink-0 font-mono text-[10px] font-medium tabular-nums text-ink-muted">
               {String(index + 1).padStart(2, '0')}
             </span>
 
             <button
               type="button"
               onClick={() => onEditStep(step)}
-              className="min-w-0 flex-1 text-left focus:outline-none cursor-pointer"
-              title="Click to inspect or override locators and step details"
+              className="min-w-0 flex-1 text-left cursor-pointer"
+              title="Inspect or override locator and value"
             >
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
                 <span
-                  className={`inline-flex items-center rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ring-1 ${badge.className}`}
+                  className={`inline-flex items-center rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight ${CATEGORY_TAG_CLASS[meta.category]}`}
                 >
-                  {badge.label}
+                  {meta.label}
                 </span>
 
                 {strategyLabel && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-medium text-slate-400">
+                  <span className="font-mono text-[9px] font-medium uppercase tracking-wider text-ink-muted">
                     {strategyLabel}
                   </span>
                 )}
 
                 {step.locators?.inShadowDom && (
                   <span
-                    className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-300 ring-1 ring-amber-500/30"
+                    className="inline-flex items-center gap-0.5 rounded-[2px] border border-warn-border bg-warn-soft px-1 py-0.5 font-mono text-[9px] font-semibold text-warn"
                     title={step.locators.shadowWarning}
                   >
                     <AlertTriangle className="h-2.5 w-2.5" />
@@ -169,54 +215,62 @@ export function StepList({
 
                 {frameCount > 0 && (
                   <span
-                    className="inline-flex items-center gap-0.5 rounded bg-purple-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-purple-300 ring-1 ring-purple-500/30"
+                    className="inline-flex items-center gap-0.5 rounded-[2px] border border-line-strong bg-tray px-1 py-0.5 font-mono text-[9px] font-semibold text-ink-secondary"
                     title={`Inside ${frameCount} nested iframe(s)`}
                   >
                     <Layers className="h-2.5 w-2.5" />
-                    IFRAME{frameCount > 1 ? ` ×${frameCount}` : ''}
+                    FRAME{frameCount > 1 ? ` ×${frameCount}` : ''}
                   </span>
                 )}
 
                 {step.isSensitive && (
                   <span
-                    className="inline-flex items-center gap-0.5 rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-300 ring-1 ring-rose-500/30"
-                    title="Password masked as TEST_PASSWORD environment variable"
+                    className="inline-flex items-center gap-0.5 rounded-[2px] border border-secret-border bg-secret-soft px-1 py-0.5 font-mono text-[9px] font-semibold text-secret"
+                    title="Password redacted as TEST_PASSWORD environment variable"
                   >
                     <Lock className="h-2.5 w-2.5" />
-                    ENV SECRET
+                    SECRET
                   </span>
                 )}
               </div>
 
-              <div className="mt-1 truncate font-mono text-[11px] text-slate-200">
+              <div className="mt-1 truncate font-mono text-[11px] text-ink">
                 {primaryTarget}
               </div>
 
-              {(step.value !== undefined || step.key !== undefined) && step.type !== 'navigate' && (
-                <div className="mt-0.5 truncate text-[11px] text-slate-400">
+              {(step.value !== undefined || step.key !== undefined) &&
+                step.type !== 'navigate' &&
+                step.type !== 'screenshot' && (
+                <div className="mt-0.5 truncate text-[11px] text-ink-secondary">
                   {step.isSensitive ? (
-                    <span className="font-mono text-rose-300/90">TEST_PASSWORD (redacted)</span>
+                    <span className="font-mono text-secret">TEST_PASSWORD (redacted)</span>
                   ) : step.key ? (
                     <span>
-                      Key: <code className="rounded bg-slate-800 px-1 text-slate-200">{step.key}</code>
+                      Key{' '}
+                      <code className="rounded-[2px] border border-line bg-canvas px-1 font-mono text-[10px] text-ink">
+                        {step.key}
+                      </code>
                     </span>
                   ) : (
                     <span>
-                      Value: <code className="rounded bg-slate-800 px-1 text-slate-200">{step.value}</code>
+                      Value{' '}
+                      <code className="rounded-[2px] border border-line bg-canvas px-1 font-mono text-[10px] text-ink">
+                        {step.value}
+                      </code>
                     </span>
                   )}
                 </div>
               )}
             </button>
 
-            {/* Row Actions */}
-            <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition group-hover:opacity-100">
+            {/* Row Controls */}
+            <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
               <button
                 type="button"
                 onClick={() => onReorderStep(index, index - 1)}
                 disabled={index === 0}
                 aria-label={`Move step ${index + 1} up`}
-                className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
+                className="rounded-[2px] p-1 text-ink-muted hover:bg-tray hover:text-ink disabled:opacity-25 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
               >
                 <ArrowUp className="h-3.5 w-3.5" />
               </button>
@@ -225,7 +279,7 @@ export function StepList({
                 onClick={() => onReorderStep(index, index + 1)}
                 disabled={index === steps.length - 1}
                 aria-label={`Move step ${index + 1} down`}
-                className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
+                className="rounded-[2px] p-1 text-ink-muted hover:bg-tray hover:text-ink disabled:opacity-25 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
               >
                 <ArrowDown className="h-3.5 w-3.5" />
               </button>
@@ -233,15 +287,15 @@ export function StepList({
                 type="button"
                 onClick={() => onEditStep(step)}
                 aria-label={`Edit step ${index + 1} locator`}
-                className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-indigo-300 cursor-pointer"
+                className="rounded-[2px] p-1 text-ink-muted hover:bg-tray hover:text-ink cursor-pointer"
               >
-                <Edit3 className="h-3.5 w-3.5" />
+                <SlidersHorizontal className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => onDeleteStep(step.id)}
                 aria-label={`Delete step ${index + 1}`}
-                className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400 cursor-pointer"
+                className="rounded-[2px] p-1 text-ink-muted hover:bg-rec-soft hover:text-rec-text cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

@@ -53,6 +53,7 @@ export const generateRobotSelenium: GeneratorFn = (steps, options) => {
 
   const firstNavigateIdx = steps.findIndex((s) => s.type === 'navigate');
   let openedBrowser = false;
+  const seenWindows = new Set<number>([0]);
 
   if (steps.length === 0) {
     lines.push(`${SEP}# Record interactions in the browser to generate SeleniumLibrary steps.`);
@@ -99,6 +100,15 @@ export const generateRobotSelenium: GeneratorFn = (steps, options) => {
           lines.push(`${SEP}Go To${SEP}${escapeRobotArg(step.url ?? 'about:blank')}`);
         }
         break;
+      case 'goBack':
+        lines.push(`${SEP}Go Back`);
+        break;
+      case 'goForward':
+        lines.push(`${SEP}Execute Javascript${SEP}window.history.forward();`);
+        break;
+      case 'reload':
+        lines.push(`${SEP}Reload Page`);
+        break;
       case 'click':
         lines.push(`${SEP}Wait Until Element Is Visible${SEP}${locator}${SEP}${WAIT_TIMEOUT}`);
         lines.push(`${SEP}Click Element${SEP}${locator}`);
@@ -135,6 +145,41 @@ export const generateRobotSelenium: GeneratorFn = (steps, options) => {
         lines.push(`${SEP}Press Keys${SEP}${locator}${SEP}${keyName}`);
         break;
       }
+      case 'scroll': {
+        const x = Math.round(step.scrollX ?? 0);
+        const y = Math.round(step.scrollY ?? 0);
+        lines.push(`${SEP}Execute Javascript${SEP}window.scrollTo(${x}, ${y});`);
+        break;
+      }
+      case 'screenshot': {
+        const filename = step.value?.trim() || 'screenshot.png';
+        lines.push(`${SEP}Capture Page Screenshot${SEP}${escapeRobotArg(filename)}`);
+        break;
+      }
+      case 'openNewTab': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? seenWindows.size));
+        seenWindows.add(idx);
+        lines.push(`${SEP}Execute Javascript${SEP}window.open('about:blank', '_blank');`);
+        lines.push(`${SEP}Switch Window${SEP}NEW`);
+        lines.push(`${SEP}Go To${SEP}${escapeRobotArg(step.url ?? 'about:blank')}`);
+        break;
+      }
+      case 'switchWindow': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? 0));
+        if (idx === 0) {
+          lines.push(`${SEP}Switch Window${SEP}MAIN`);
+        } else if (!seenWindows.has(idx)) {
+          seenWindows.add(idx);
+          lines.push(`${SEP}Switch Window${SEP}NEW`);
+        } else {
+          lines.push(`${SEP}@{handles}=${SEP}Get Window Handles`);
+          lines.push(`${SEP}Switch Window${SEP}\${handles}[${idx}]`);
+        }
+        break;
+      }
+      case 'closeWindow':
+        lines.push(`${SEP}Close Window`);
+        break;
       case 'assertVisible':
         lines.push(`${SEP}Wait Until Element Is Visible${SEP}${locator}${SEP}${WAIT_TIMEOUT}`);
         lines.push(`${SEP}Element Should Be Visible${SEP}${locator}`);

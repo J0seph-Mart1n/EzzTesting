@@ -1,5 +1,49 @@
 @import "tailwindcss";
 
+@theme {
+  /* Matte Black & Warm Bone Anodized Instrument Palette */
+  --color-canvas: #0b0b0c;
+  --color-paper: #131315;
+  --color-tray: #070708;
+  --color-tray-hover: #1d1d21;
+
+  /* Ink Hierarchy (WCAG AA+ on black/charcoal) */
+  --color-ink: #f2f0ea;
+  --color-ink-soft: #dedad0;
+  --color-ink-secondary: #a8a49c;
+  --color-ink-muted: #7d7971;
+
+  /* Crisp Graphite Hairlines */
+  --color-line: #232327;
+  --color-line-strong: #36363c;
+
+  /* Functional Hardware Signal Accents */
+  --color-rec: #cf371e;
+  --color-rec-hover: #b82f18;
+  --color-rec-text: #ff7056;
+  --color-rec-soft: #26110d;
+  --color-rec-border: #5c2419;
+
+  --color-assert: #1f7a4c;
+  --color-assert-hover: #18623d;
+  --color-assert-text: #4ec788;
+  --color-assert-soft: #0d2317;
+  --color-assert-border: #1e4d34;
+
+  --color-warn: #e0a63b;
+  --color-warn-soft: #241b0b;
+  --color-warn-border: #523b12;
+
+  --color-secret: #f26d6d;
+  --color-secret-soft: #291212;
+  --color-secret-border: #5c2424;
+
+  /* Recessed Obsidian Code Display */
+  --color-code-bg: #070708;
+  --color-code-bar: #101012;
+  --color-code-line: #232327;
+}
+
 @layer base {
   html,
   body,
@@ -7,21 +51,34 @@
     height: 100%;
     margin: 0;
     padding: 0;
+    color-scheme: dark;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 1px;
   }
 }
 
-/* Custom sleek scrollbars for Side Panel */
+/* Precision thin scrollbars matching the matte black chassis */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
-  background: rgb(51 65 85 / 0.7);
-  border-radius: 9999px;
+  background: #2f2f35;
+  border-radius: 2px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(71 85 105 / 0.9);
+  background: #484851;
 }

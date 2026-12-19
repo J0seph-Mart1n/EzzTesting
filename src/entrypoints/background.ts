@@ -1,4 +1,8 @@
-import type { RecordedStep, SessionState } from '../core/types/ir';
+import type {
+  RecordedStep,
+  SessionState,
+  TabNavigationHistory,
+} from '../core/types/ir';
 import type {
   BackgroundToContentMessage,
   BackgroundToSidePanelMessage,
@@ -14,15 +18,72 @@ import { appendAndOptimizeStep } from '../core/recorder/stepOptimizer';
 
 type IncomingMessage = SidePanelToBackgroundMessage | ContentToBackgroundMessage;
 
+function createId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function createNavigateStep(url: string): RecordedStep {
   return {
-    id:
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `nav_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: createId('nav'),
     timestamp: Date.now(),
     type: 'navigate',
     url,
+  };
+}
+
+function createHistoryStep(type: 'goBack' | 'goForward' | 'reload', url?: string): RecordedStep {
+  return {
+    id: createId(type),
+    timestamp: Date.now(),
+    type,
+    url,
+  };
+}
+
+function createScreenshotStep(filename: string, url?: string): RecordedStep {
+  return {
+    id: createId('shot'),
+    timestamp: Date.now(),
+    type: 'screenshot',
+    value: filename,
+    url,
+  };
+}
+
+function createSwitchWindowStep(
+  windowIndex: number,
+  url?: string,
+  windowTitle?: string
+): RecordedStep {
+  return {
+    id: createId('win'),
+    timestamp: Date.now(),
+    type: 'switchWindow',
+    windowIndex,
+    url,
+    windowTitle,
+  };
+}
+
+function createOpenNewTabStep(url: string, windowIndex: number): RecordedStep {
+  return {
+    id: createId('newtab'),
+    timestamp: Date.now(),
+    type: 'openNewTab',
+    url,
+    windowIndex,
+  };
+}
+
+function createCloseWindowStep(windowIndex: number): RecordedStep {
+  return {
+    id: createId('close'),
+    timestamp: Date.now(),
+    type: 'closeWindow',
+    windowIndex,
   };
 }
 
@@ -42,6 +103,96 @@ function isRecordableUrl(url: string | undefined): url is string {
     return false;
   }
   return /^https?:\/\//i.test(url);
+}
+
+function pushTabHistory(
+  histories: Record<string, TabNavigationHistory>,
+  tabId: number,
+  url: string
+): Record<string, TabNavigationHistory> {
+  const key = String(tabId);
+  const existing = histories[key];
+  if (!existing || existing.urls.length === 0) {
+    return { ...histories, [key]: { urls: [url], index: 0 } };
+  }
+  if (existing.urls[existing.index] === url) {
+    return histories;
+  }
+  const truncated = existing.urls.slice(0, existing.index + 1);
+  truncated.push(url);
+  return {
+    ...histories,
+    [key]: { urls: truncated, index: truncated.length - 1 },
+  };
+}
+
+function resolveBackForward(
+  histories: Record<string, TabNavigationHistory>,
+  tabId: number,
+  targetUrl: string
+): {
+  type: 'goBack' | 'goForward';
+  nextHistories: Record<string, TabNavigationHistory>;
+} {
+  const key = String(tabId);
+  const existing = histories[key];
+
+  if (!existing || existing.urls.length === 0) {
+    return {
+      type: 'goBack',
+      nextHistories: { ...histories, [key]: { urls: [targetUrl], index: 0 } },
+    };
+  }
+
+  // Immediate neighbor checks first (most common: 1 step Back or 1 step Forward)
+  if (existing.index > 0 && existing.urls[existing.index - 1] === targetUrl) {
+    return {
+      type: 'goBack',
+      nextHistories: {
+        ...histories,
+        [key]: { urls: existing.urls, index: existing.index - 1 },
+      },
+    };
+  }
+  if (
+    existing.index + 1 < existing.urls.length &&
+    existing.urls[existing.index + 1] === targetUrl
+  ) {
+    return {
+      type: 'goForward',
+      nextHistories: {
+        ...histories,
+        [key]: { urls: existing.urls, index: existing.index + 1 },
+      },
+    };
+  }
+
+  // Search earlier entries (multi-step back)
+  for (let i = existing.index - 2; i >= 0; i -= 1) {
+    if (existing.urls[i] === targetUrl) {
+      return {
+        type: 'goBack',
+        nextHistories: { ...histories, [key]: { urls: existing.urls, index: i } },
+      };
+    }
+  }
+
+  // Search later entries (multi-step forward)
+  for (let i = existing.index + 2; i < existing.urls.length; i += 1) {
+    if (existing.urls[i] === targetUrl) {
+      return {
+        type: 'goForward',
+        nextHistories: { ...histories, [key]: { urls: existing.urls, index: i } },
+      };
+    }
+  }
+
+  // Pre-recording page reached by pressing Back
+  const prepended = [targetUrl, ...existing.urls];
+  return {
+    type: 'goBack',
+    nextHistories: { ...histories, [key]: { urls: prepended, index: 0 } },
+  };
 }
 
 async function broadcastState(state: SessionState): Promise<void> {
@@ -99,9 +250,83 @@ async function syncTabRecorder(tabId: number | null, state: SessionState): Promi
   }
 }
 
+async function stopOtherTrackedTabs(
+  trackedTabIds: readonly number[],
+  activeTabId: number | null
+): Promise<void> {
+  for (const id of trackedTabIds) {
+    if (id !== activeTabId) {
+      await sendToTabFrames(id, { type: 'FLUSH_AND_STOP' });
+    }
+  }
+}
+
 async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab ?? null;
+}
+
+/**
+ * Switches active recording ONLY between tabs that belong to this recording session
+ * (`trackedTabIds`). Unrelated manual Chrome tabs (like clicking `+` New Tab / Ctrl+T)
+ * are intentionally ignored so they never inject bogus `switchWindow` steps.
+ */
+async function activateTrackedTabDuringRecording(tabId: number): Promise<void> {
+  const current = await getSessionState();
+  if (current.status !== 'recording') {
+    return;
+  }
+  if (current.activeTabId === tabId) {
+    return;
+  }
+  if (!current.trackedTabIds.includes(tabId)) {
+    return;
+  }
+
+  let tab: chrome.tabs.Tab | null = null;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    return;
+  }
+
+  const tabUrl = tab.pendingUrl ?? tab.url;
+
+  if (current.activeTabId !== null) {
+    await sendToTabFrames(current.activeTabId, { type: 'FLUSH_AND_STOP' });
+  }
+
+  const nextState = await updateSessionState((prev) => {
+    if (prev.status !== 'recording' || prev.activeTabId === tabId) {
+      return prev;
+    }
+    const windowIndex = prev.trackedTabIds.indexOf(tabId);
+    if (windowIndex === -1) {
+      return prev;
+    }
+
+    const switchStep = createSwitchWindowStep(
+      windowIndex,
+      isRecordableUrl(tabUrl) ? tabUrl : undefined,
+      tab?.title || undefined
+    );
+
+    const nextHistories = isRecordableUrl(tabUrl)
+      ? pushTabHistory(prev.tabHistories, tabId, tabUrl)
+      : prev.tabHistories;
+
+    return {
+      ...prev,
+      activeTabId: tabId,
+      tabHistories: nextHistories,
+      targetUrl: isRecordableUrl(tabUrl) ? tabUrl : prev.targetUrl,
+      steps: appendAndOptimizeStep(prev.steps, switchStep),
+    };
+  });
+
+  await broadcastState(nextState);
+  await ensureContentScriptInjected(tabId);
+  await syncTabRecorder(tabId, nextState);
 }
 
 async function handleIncomingMessage(
@@ -134,6 +359,9 @@ async function handleIncomingMessage(
         status: 'recording',
         assertMode: false,
         activeTabId: tabId,
+        trackedTabIds: tabId !== null ? [tabId] : [],
+        tabHistories:
+          tabId !== null ? { [String(tabId)]: { urls: [normalizedUrl], index: 0 } } : {},
         targetUrl: normalizedUrl,
         steps: appendAndOptimizeStep(prev.steps, createNavigateStep(normalizedUrl)),
       }));
@@ -158,6 +386,11 @@ async function handleIncomingMessage(
           ...prev,
           status: 'recording',
           activeTabId: tabId,
+          trackedTabIds: tabId !== null ? [tabId] : [],
+          tabHistories:
+            tabId !== null && isRecordableUrl(tabUrl)
+              ? { [String(tabId)]: { urls: [tabUrl], index: 0 } }
+              : {},
           targetUrl: isRecordableUrl(tabUrl) ? tabUrl : prev.targetUrl,
           steps,
         };
@@ -178,6 +411,7 @@ async function handleIncomingMessage(
         assertMode: false,
       }));
       await broadcastState(nextState);
+      await stopOtherTrackedTabs(nextState.trackedTabIds, null);
       await syncTabRecorder(nextState.activeTabId, nextState);
       return { ok: true, state: nextState };
     }
@@ -194,6 +428,10 @@ async function handleIncomingMessage(
         ...prev,
         status: 'recording',
         activeTabId: tabId,
+        trackedTabIds:
+          tabId !== null && !prev.trackedTabIds.includes(tabId)
+            ? [...prev.trackedTabIds, tabId]
+            : prev.trackedTabIds,
       }));
       await broadcastState(nextState);
       await syncTabRecorder(tabId, nextState);
@@ -202,15 +440,20 @@ async function handleIncomingMessage(
 
     case 'STOP_RECORDING': {
       const current = await getSessionState();
-      // Flush pending debounced inputs in content script BEFORE flipping status to idle
+      const tabsToStop = new Set<number>(current.trackedTabIds);
       if (current.activeTabId !== null) {
-        await sendToTabFrames(current.activeTabId, { type: 'FLUSH_AND_STOP' });
+        tabsToStop.add(current.activeTabId);
+      }
+      for (const tabId of tabsToStop) {
+        await sendToTabFrames(tabId, { type: 'FLUSH_AND_STOP' });
       }
 
       const nextState = await updateSessionState((prev) => ({
         ...prev,
         status: 'idle',
         assertMode: false,
+        trackedTabIds: [],
+        tabHistories: {},
       }));
       await broadcastState(nextState);
       return { ok: true, state: nextState };
@@ -223,6 +466,23 @@ async function handleIncomingMessage(
       }));
       await broadcastState(nextState);
       await syncTabRecorder(nextState.activeTabId, nextState);
+      return { ok: true, state: nextState };
+    }
+
+    case 'ADD_SCREENSHOT_STEP': {
+      const activeTab = await getActiveTab();
+      const tabUrl = isRecordableUrl(activeTab?.url) ? activeTab.url : undefined;
+
+      const nextState = await updateSessionState((prev) => {
+        const shotCount = prev.steps.filter((s) => s.type === 'screenshot').length + 1;
+        const rawName = message.name?.trim() || `screenshot_${shotCount}.png`;
+        const filename = rawName.endsWith('.png') ? rawName : `${rawName}.png`;
+        return {
+          ...prev,
+          steps: appendAndOptimizeStep(prev.steps, createScreenshotStep(filename, tabUrl)),
+        };
+      });
+      await broadcastState(nextState);
       return { ok: true, state: nextState };
     }
 
@@ -346,7 +606,6 @@ export default defineBackground(() => {
       }
 
       const msg = rawMessage as IncomingMessage;
-      // Ignore outbound STATE_UPDATED broadcasts meant for Side Panel
       if ((msg as { type: string }).type === 'STATE_UPDATED') {
         return false;
       }
@@ -362,7 +621,208 @@ export default defineBackground(() => {
     }
   );
 
-  // Full page load & reload hook: re-inject content script across all frames & record navigate step
+  /**
+   * Fires ONLY when a web page spawns a new tab or popup (e.g., <a target="_blank">, window.open).
+   * Does NOT fire when the user manually clicks Chrome's `+` New Tab button (Ctrl+T).
+   */
+  chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
+    void (async () => {
+      const state = await getSessionState();
+      if (state.status !== 'recording') {
+        return;
+      }
+      if (!state.trackedTabIds.includes(details.sourceTabId)) {
+        return;
+      }
+
+      const newTabId = details.tabId;
+      let isActive = true;
+      try {
+        const createdTab = await chrome.tabs.get(newTabId);
+        isActive = Boolean(createdTab.active);
+      } catch {
+        // Tab may still be initializing
+      }
+
+      const targetUrl = isRecordableUrl(details.url) ? details.url : undefined;
+
+      if (isActive && state.activeTabId !== null && state.activeTabId !== newTabId) {
+        await sendToTabFrames(state.activeTabId, { type: 'FLUSH_AND_STOP' });
+      }
+
+      const nextState = await updateSessionState((prev) => {
+        if (prev.status !== 'recording') {
+          return prev;
+        }
+        const tracked = prev.trackedTabIds.includes(newTabId)
+          ? prev.trackedTabIds
+          : [...prev.trackedTabIds, newTabId];
+        const nextHistories = targetUrl
+          ? pushTabHistory(prev.tabHistories, newTabId, targetUrl)
+          : prev.tabHistories;
+
+        if (!isActive) {
+          return { ...prev, trackedTabIds: tracked, tabHistories: nextHistories };
+        }
+
+        const windowIndex = tracked.indexOf(newTabId);
+        return {
+          ...prev,
+          activeTabId: newTabId,
+          trackedTabIds: tracked,
+          tabHistories: nextHistories,
+          targetUrl: targetUrl ?? prev.targetUrl,
+          steps: appendAndOptimizeStep(
+            prev.steps,
+            createSwitchWindowStep(windowIndex, targetUrl)
+          ),
+        };
+      });
+
+      await broadcastState(nextState);
+      if (isActive) {
+        await stopOtherTrackedTabs(nextState.trackedTabIds, newTabId);
+        await ensureContentScriptInjected(newTabId);
+        await syncTabRecorder(newTabId, nextState);
+      }
+    })();
+  });
+
+  // Track switching between tabs that belong to this recorded session
+  chrome.tabs.onActivated.addListener((activeInfo) => {
+    void activateTrackedTabDuringRecording(activeInfo.tabId);
+  });
+
+  // Track switching focus between multiple browser windows containing tracked tabs
+  if (typeof chrome !== 'undefined' && chrome.windows?.onFocusChanged) {
+    chrome.windows.onFocusChanged.addListener((windowId) => {
+      if (windowId === chrome.windows.WINDOW_ID_NONE) {
+        return;
+      }
+      void (async () => {
+        const state = await getSessionState();
+        if (state.status !== 'recording') {
+          return;
+        }
+        const [activeTab] = await chrome.tabs.query({ active: true, windowId });
+        if (activeTab?.id !== undefined) {
+          await activateTrackedTabDuringRecording(activeTab.id);
+        }
+      })();
+    });
+  }
+
+  // Detect browser Refresh (Reload), Back, Forward, and manual New Tab URL navigation
+  chrome.webNavigation.onCommitted.addListener((details) => {
+    if (details.frameId !== 0) {
+      return;
+    }
+
+    void (async () => {
+      const state = await getSessionState();
+      if (state.status !== 'recording') {
+        return;
+      }
+      if (!isRecordableUrl(details.url)) {
+        return;
+      }
+
+      // Case A: User manually opened a new Chrome tab (+ / Ctrl+T) and pasted/typed a URL into it
+      if (!state.trackedTabIds.includes(details.tabId)) {
+        let tab: chrome.tabs.Tab | null = null;
+        try {
+          tab = await chrome.tabs.get(details.tabId);
+        } catch {
+          return;
+        }
+        // Only adopt the new tab if it is the currently focused active tab (ignore background tab loads)
+        if (!tab.active) {
+          return;
+        }
+
+        if (state.activeTabId !== null && state.activeTabId !== details.tabId) {
+          await sendToTabFrames(state.activeTabId, { type: 'FLUSH_AND_STOP' });
+        }
+
+        const adoptedState = await updateSessionState((prev) => {
+          if (prev.status !== 'recording') {
+            return prev;
+          }
+          if (prev.trackedTabIds.includes(details.tabId)) {
+            return prev;
+          }
+
+          const tracked = [...prev.trackedTabIds, details.tabId];
+          const windowIndex = tracked.length - 1;
+          const nextStep =
+            prev.steps.length === 0
+              ? createNavigateStep(details.url)
+              : createOpenNewTabStep(details.url, windowIndex);
+
+          return {
+            ...prev,
+            activeTabId: details.tabId,
+            trackedTabIds: tracked,
+            tabHistories: pushTabHistory(prev.tabHistories, details.tabId, details.url),
+            targetUrl: details.url,
+            steps: appendAndOptimizeStep(prev.steps, nextStep),
+          };
+        });
+
+        await broadcastState(adoptedState);
+        await stopOtherTrackedTabs(adoptedState.trackedTabIds, details.tabId);
+        await ensureContentScriptInjected(details.tabId);
+        await syncTabRecorder(details.tabId, adoptedState);
+        return;
+      }
+
+      // Case B: Navigation committed inside the active tracked tab
+      if (state.activeTabId !== details.tabId) {
+        return;
+      }
+
+      const qualifiers = details.transitionQualifiers ?? [];
+      const isReload = details.transitionType === 'reload';
+      const isBackForward = qualifiers.includes('forward_back');
+
+      const latestState = await updateSessionState((prev) => {
+        if (prev.status !== 'recording' || prev.activeTabId !== details.tabId) {
+          return prev;
+        }
+
+        if (isReload) {
+          return {
+            ...prev,
+            targetUrl: details.url,
+            steps: appendAndOptimizeStep(prev.steps, createHistoryStep('reload', details.url)),
+          };
+        }
+
+        if (isBackForward) {
+          const { type, nextHistories } = resolveBackForward(
+            prev.tabHistories,
+            details.tabId,
+            details.url
+          );
+          return {
+            ...prev,
+            tabHistories: nextHistories,
+            targetUrl: details.url,
+            steps: appendAndOptimizeStep(prev.steps, createHistoryStep(type, details.url)),
+          };
+        }
+
+        return {
+          ...prev,
+          tabHistories: pushTabHistory(prev.tabHistories, details.tabId, details.url),
+        };
+      });
+
+      await broadcastState(latestState);
+    })();
+  });
+
+  // Full page load & reload hook: re-inject content script across all frames & record navigate if needed
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.status !== 'complete') {
       return;
@@ -381,8 +841,24 @@ export default defineBackground(() => {
           if (prev.status !== 'recording' || prev.activeTabId !== tabId) {
             return prev;
           }
+          // Enrich a newly opened switchWindow step once its URL resolves
+          const last = prev.steps[prev.steps.length - 1];
+          if (last && last.type === 'switchWindow' && !last.url) {
+            const enriched: RecordedStep = {
+              ...last,
+              url: tabUrl,
+              windowTitle: tab.title || last.windowTitle,
+            };
+            return {
+              ...prev,
+              tabHistories: pushTabHistory(prev.tabHistories, tabId, tabUrl),
+              targetUrl: tabUrl,
+              steps: [...prev.steps.slice(0, -1), enriched],
+            };
+          }
           return {
             ...prev,
+            tabHistories: pushTabHistory(prev.tabHistories, tabId, tabUrl),
             targetUrl: tabUrl,
             steps: appendAndOptimizeStep(prev.steps, createNavigateStep(tabUrl)),
           };
@@ -395,7 +871,7 @@ export default defineBackground(() => {
     })();
   });
 
-  // SPA client-side routing hook (React Router, Vue Router, Angular Router, Next.js)
+  // SPA client-side routing hook (React Router, Vue Router, Angular Router, Next.js) including SPA Back/Forward
   chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
     if (details.frameId !== 0) {
       return;
@@ -410,12 +886,37 @@ export default defineBackground(() => {
         return;
       }
 
+      const qualifiers = details.transitionQualifiers ?? [];
       const latestState = await updateSessionState((prev) => {
         if (prev.status !== 'recording' || prev.activeTabId !== details.tabId) {
           return prev;
         }
+
+        const hist = prev.tabHistories[String(details.tabId)];
+        const matchesBack =
+          hist !== undefined && hist.index > 0 && hist.urls[hist.index - 1] === details.url;
+        const matchesForward =
+          hist !== undefined &&
+          hist.index + 1 < hist.urls.length &&
+          hist.urls[hist.index + 1] === details.url;
+
+        if (qualifiers.includes('forward_back') || matchesBack || matchesForward) {
+          const { type, nextHistories } = resolveBackForward(
+            prev.tabHistories,
+            details.tabId,
+            details.url
+          );
+          return {
+            ...prev,
+            tabHistories: nextHistories,
+            targetUrl: details.url,
+            steps: appendAndOptimizeStep(prev.steps, createHistoryStep(type, details.url)),
+          };
+        }
+
         return {
           ...prev,
+          tabHistories: pushTabHistory(prev.tabHistories, details.tabId, details.url),
           targetUrl: details.url,
           steps: appendAndOptimizeStep(prev.steps, createNavigateStep(details.url)),
         };
@@ -442,20 +943,56 @@ export default defineBackground(() => {
     })();
   });
 
-  // Clean up if the recorded tab is closed
+  // Track closing a recorded tab/window; continue recording seamlessly if other tracked tabs remain
   chrome.tabs.onRemoved.addListener((tabId) => {
     void (async () => {
       const state = await getSessionState();
-      if (state.activeTabId !== tabId) {
+      const closedIndex = state.trackedTabIds.indexOf(tabId);
+      if (closedIndex === -1 && state.activeTabId !== tabId) {
         return;
       }
-      const nextState = await updateSessionState((prev) => ({
-        ...prev,
-        status: 'idle',
-        assertMode: false,
-        activeTabId: null,
-      }));
+
+      const nextState = await updateSessionState((prev) => {
+        const idx = prev.trackedTabIds.indexOf(tabId);
+        const remaining = prev.trackedTabIds.filter((id) => id !== tabId);
+        const nextHistories = { ...prev.tabHistories };
+        delete nextHistories[String(tabId)];
+
+        if (remaining.length === 0) {
+          return {
+            ...prev,
+            status: 'idle',
+            assertMode: false,
+            activeTabId: null,
+            trackedTabIds: [],
+            tabHistories: {},
+          };
+        }
+
+        const nextActive =
+          prev.activeTabId === tabId
+            ? (remaining[remaining.length - 1] ?? null)
+            : prev.activeTabId;
+
+        const steps =
+          prev.status === 'recording' && idx !== -1
+            ? appendAndOptimizeStep(prev.steps, createCloseWindowStep(idx))
+            : prev.steps;
+
+        return {
+          ...prev,
+          activeTabId: nextActive,
+          trackedTabIds: remaining,
+          tabHistories: nextHistories,
+          steps,
+        };
+      });
+
       await broadcastState(nextState);
+      if (nextState.status === 'recording' && nextState.activeTabId !== null) {
+        await ensureContentScriptInjected(nextState.activeTabId);
+        await syncTabRecorder(nextState.activeTabId, nextState);
+      }
     })();
   });
 });

@@ -28,13 +28,23 @@ function normalizeState(raw: unknown): SessionState {
     return { ...DEFAULT_SESSION_STATE, steps: [] };
   }
   const obj = raw as Partial<SessionState>;
+  const rawTracked = Array.isArray(obj.trackedTabIds)
+    ? obj.trackedTabIds.filter((id): id is number => typeof id === 'number')
+    : [];
+  const activeTabId = typeof obj.activeTabId === 'number' ? obj.activeTabId : null;
+  const rawHistories =
+    obj.tabHistories && typeof obj.tabHistories === 'object' ? obj.tabHistories : {};
+
   return {
     status:
       obj.status === 'recording' || obj.status === 'paused' || obj.status === 'idle'
         ? obj.status
         : 'idle',
     assertMode: Boolean(obj.assertMode),
-    activeTabId: typeof obj.activeTabId === 'number' ? obj.activeTabId : null,
+    activeTabId,
+    trackedTabIds:
+      rawTracked.length > 0 ? rawTracked : activeTabId !== null ? [activeTabId] : [],
+    tabHistories: rawHistories,
     targetUrl: typeof obj.targetUrl === 'string' ? obj.targetUrl : '',
     steps: Array.isArray(obj.steps) ? obj.steps : [],
   };

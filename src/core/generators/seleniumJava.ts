@@ -87,18 +87,36 @@ export const generateSeleniumJava: GeneratorFn = (steps, options) => {
   const hasSelect = steps.some((s) => s.type === 'select');
   const hasDblClick = steps.some((s) => s.type === 'dblclick');
   const hasPress = steps.some((s) => s.type === 'press');
+  const hasScroll = steps.some((s) => s.type === 'scroll');
+  const hasScreenshot = steps.some((s) => s.type === 'screenshot');
+  const hasNewTab = steps.some((s) => s.type === 'openNewTab');
+  const hasWindow = steps.some((s) => s.type === 'switchWindow' || s.type === 'closeWindow');
   const hasAssert = steps.some(
     (s) => s.type === 'assertVisible' || s.type === 'assertText' || s.type === 'assertValue'
   );
 
   const lines: string[] = [
+    ...(hasScreenshot
+      ? [
+          'import java.io.IOException;',
+          'import java.nio.file.Files;',
+          'import java.nio.file.Path;',
+          'import java.nio.file.StandardCopyOption;',
+        ]
+      : []),
     'import java.time.Duration;',
+    ...(hasWindow ? ['import java.util.ArrayList;', 'import java.util.List;'] : []),
     ...(hasAssert ? ['import org.junit.jupiter.api.Assertions;'] : []),
     'import org.junit.jupiter.api.Test;',
     'import org.openqa.selenium.By;',
+    ...(hasScroll ? ['import org.openqa.selenium.JavascriptExecutor;'] : []),
     ...(hasPress ? ['import org.openqa.selenium.Keys;'] : []),
+    ...(hasScreenshot
+      ? ['import org.openqa.selenium.OutputType;', 'import org.openqa.selenium.TakesScreenshot;']
+      : []),
     'import org.openqa.selenium.WebDriver;',
     'import org.openqa.selenium.WebElement;',
+    ...(hasNewTab ? ['import org.openqa.selenium.WindowType;'] : []),
     'import org.openqa.selenium.chrome.ChromeDriver;',
     ...(hasDblClick ? ['import org.openqa.selenium.interactions.Actions;'] : []),
     'import org.openqa.selenium.support.ui.ExpectedConditions;',
@@ -108,7 +126,7 @@ export const generateSeleniumJava: GeneratorFn = (steps, options) => {
     `public class ${className} {`,
     '',
     '  @Test',
-    '  public void runRecordedFlow() {',
+    `  public void runRecordedFlow()${hasScreenshot ? ' throws IOException' : ''} {`,
     '    WebDriver driver = new ChromeDriver();',
     '    WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(15));',
     '    try {',
@@ -137,6 +155,15 @@ export const generateSeleniumJava: GeneratorFn = (steps, options) => {
     switch (step.type) {
       case 'navigate':
         lines.push(`${bodyIndent}driver.get(${quoteJavaString(step.url ?? 'about:blank')});`);
+        break;
+      case 'goBack':
+        lines.push(`${bodyIndent}driver.navigate().back();`);
+        break;
+      case 'goForward':
+        lines.push(`${bodyIndent}driver.navigate().forward();`);
+        break;
+      case 'reload':
+        lines.push(`${bodyIndent}driver.navigate().refresh();`);
         break;
       case 'click':
         lines.push(...emitElementLookup(step, 'clickable', bodyIndent, varName));
@@ -176,6 +203,41 @@ export const generateSeleniumJava: GeneratorFn = (steps, options) => {
         lines.push(`${bodyIndent}${varName}.sendKeys(${keyExpr});`);
         break;
       }
+      case 'scroll': {
+        const x = Math.round(step.scrollX ?? 0);
+        const y = Math.round(step.scrollY ?? 0);
+        lines.push(
+          `${bodyIndent}((JavascriptExecutor) driver).executeScript("window.scrollTo(arguments[0], arguments[1]);", ${x}, ${y});`
+        );
+        break;
+      }
+      case 'screenshot': {
+        const filename = step.value?.trim() || 'screenshot.png';
+        lines.push(`${bodyIndent}Files.createDirectories(Path.of("screenshots"));`);
+        lines.push(
+          `${bodyIndent}Files.copy(((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE).toPath(), Path.of(${quoteJavaString(`screenshots/${filename}`)}), StandardCopyOption.REPLACE_EXISTING);`
+        );
+        break;
+      }
+      case 'openNewTab':
+        lines.push(`${bodyIndent}driver.switchTo().newWindow(WindowType.TAB);`);
+        lines.push(`${bodyIndent}driver.get(${quoteJavaString(step.url ?? 'about:blank')});`);
+        break;
+      case 'switchWindow': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? 0));
+        lines.push(`${bodyIndent}wait.until(d -> d.getWindowHandles().size() > ${idx});`);
+        lines.push(
+          `${bodyIndent}driver.switchTo().window(new ArrayList<>(driver.getWindowHandles()).get(${idx}));`
+        );
+        break;
+      }
+      case 'closeWindow':
+        lines.push(`${bodyIndent}driver.close();`);
+        lines.push(`${bodyIndent}if (!driver.getWindowHandles().isEmpty()) {`);
+        lines.push(`${bodyIndent}  List<String> handles = new ArrayList<>(driver.getWindowHandles());`);
+        lines.push(`${bodyIndent}  driver.switchTo().window(handles.get(handles.size() - 1));`);
+        lines.push(`${bodyIndent}}`);
+        break;
       case 'assertVisible':
         lines.push(...emitElementLookup(step, 'visible', bodyIndent, varName));
         lines.push(`${bodyIndent}Assertions.assertTrue(${varName}.isDisplayed());`);

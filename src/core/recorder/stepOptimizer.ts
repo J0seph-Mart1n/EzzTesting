@@ -135,6 +135,57 @@ export function appendAndOptimizeStep(
     return result;
   }
 
+  // 1b. Consecutive scroll steps -> keep latest coordinates
+  if (last.type === 'scroll' && nextStep.type === 'scroll') {
+    result[result.length - 1] = {
+      ...last,
+      timestamp: nextStep.timestamp,
+      scrollX: nextStep.scrollX,
+      scrollY: nextStep.scrollY,
+    };
+    return result;
+  }
+
+  // 1c. Consecutive switchWindow to the same windowIndex -> deduplicate
+  if (
+    last.type === 'switchWindow' &&
+    nextStep.type === 'switchWindow' &&
+    last.windowIndex === nextStep.windowIndex
+  ) {
+    result[result.length - 1] = {
+      ...last,
+      timestamp: nextStep.timestamp,
+      url: nextStep.url ?? last.url,
+      windowTitle: nextStep.windowTitle ?? last.windowTitle,
+    };
+    return result;
+  }
+
+  // 1d. Redundant navigate immediately after openNewTab, switchWindow, goBack, goForward, or reload to the same URL
+  if (
+    (last.type === 'openNewTab' ||
+      last.type === 'switchWindow' ||
+      last.type === 'goBack' ||
+      last.type === 'goForward' ||
+      last.type === 'reload') &&
+    nextStep.type === 'navigate' &&
+    last.url &&
+    nextStep.url &&
+    last.url === nextStep.url
+  ) {
+    return result;
+  }
+
+  // 1e. Collapse duplicate goBack/goForward/reload fired within 500ms for the same URL
+  if (
+    (last.type === 'goBack' || last.type === 'goForward' || last.type === 'reload') &&
+    nextStep.type === last.type &&
+    last.url === nextStep.url &&
+    Math.abs(nextStep.timestamp - last.timestamp) <= 500
+  ) {
+    return result;
+  }
+
   // 2. Redundant click before fill / select / check / uncheck on same target
   if (
     last.type === 'click' &&

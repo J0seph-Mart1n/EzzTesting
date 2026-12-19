@@ -4,6 +4,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { java } from '@codemirror/lang-java';
 import { oneDark } from '@codemirror/theme-one-dark';
+import { EditorView } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
 import {
   Check,
@@ -42,45 +43,64 @@ export interface CodePreviewProps {
   onTestNameChange: (name: string) => void;
 }
 
-const LAYER_BADGE: Record<ProjectLayer, { label: string; className: string }> = {
+const WARM_CARBON_CHROME = EditorView.theme({
+  '&': {
+    backgroundColor: '#070708',
+    color: '#ebe7dc',
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  },
+  '.cm-gutters': {
+    backgroundColor: '#0d0d0f',
+    color: '#636058',
+    borderRight: '1px solid #232327',
+  },
+  '.cm-selectionBackground, ::selection': {
+    backgroundColor: '#2d2b26 !important',
+  },
+  '.cm-content': {
+    padding: '8px 0',
+  },
+});
+
+const LAYER_TAG: Record<ProjectLayer, { label: string; className: string }> = {
   gherkin: {
-    label: 'L1 Gherkin',
-    className: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30',
+    label: 'L1 GHERKIN',
+    className: 'border-assert-border bg-assert-soft text-assert-text',
   },
   workflow: {
-    label: 'L2 Workflow',
-    className: 'bg-indigo-500/15 text-indigo-300 ring-indigo-500/30',
+    label: 'L2 FLOW',
+    className: 'border-line-strong bg-canvas text-ink',
   },
   actions: {
-    label: 'L2 Actions',
-    className: 'bg-sky-500/15 text-sky-300 ring-sky-500/30',
+    label: 'L2 ACTION',
+    className: 'border-line bg-paper text-ink-secondary',
   },
   locators: {
-    label: 'L3 Locators',
-    className: 'bg-amber-500/15 text-amber-300 ring-amber-500/30',
+    label: 'L3 XPATH',
+    className: 'border-warn-border bg-warn-soft text-warn',
   },
   config: {
-    label: 'Config',
-    className: 'bg-slate-700/60 text-slate-300 ring-slate-600/50',
+    label: 'CONFIG',
+    className: 'border-line bg-tray text-ink-muted',
   },
   docs: {
-    label: 'Docs',
-    className: 'bg-purple-500/15 text-purple-300 ring-purple-500/30',
+    label: 'DOCS',
+    className: 'border-line bg-tray text-ink-muted',
   },
 };
 
 function getExtensionsForLanguage(lang: FileLanguage): Extension[] {
   switch (lang) {
     case 'typescript':
-      return [javascript({ typescript: true })];
+      return [WARM_CARBON_CHROME, javascript({ typescript: true })];
     case 'json':
-      return [javascript()];
+      return [WARM_CARBON_CHROME, javascript()];
     case 'python':
-      return [python()];
+      return [WARM_CARBON_CHROME, python()];
     case 'java':
-      return [java()];
+      return [WARM_CARBON_CHROME, java()];
     default:
-      return [];
+      return [WARM_CARBON_CHROME];
   }
 }
 
@@ -88,13 +108,13 @@ function getExtensionsForFramework(framework: TargetFramework): Extension[] {
   const language = FRAMEWORK_REGISTRY[framework].language;
   switch (language) {
     case 'typescript':
-      return [javascript({ typescript: true })];
+      return [WARM_CARBON_CHROME, javascript({ typescript: true })];
     case 'python':
-      return [python()];
+      return [WARM_CARBON_CHROME, python()];
     case 'java':
-      return [java()];
+      return [WARM_CARBON_CHROME, java()];
     case 'robot':
-      return [];
+      return [WARM_CARBON_CHROME];
   }
 }
 
@@ -112,7 +132,6 @@ export function CodePreview({
   const [treeExpanded, setTreeExpanded] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  // Keep selected file valid whenever framework / testName / steps regenerate the bundle
   useEffect(() => {
     const exists = projectBundle.files.some((f) => f.path === selectedPath);
     if (!exists) {
@@ -169,25 +188,25 @@ export function CodePreview({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      {/* Framework, Mode & Export Toolbar */}
-      <div className="shrink-0 space-y-2 border-b border-slate-800 bg-slate-900/60 px-3 py-2.5">
+    <div className="flex h-full flex-col overflow-hidden bg-canvas">
+      {/* Configuration & Export Controls */}
+      <div className="shrink-0 space-y-2 border-b border-line bg-canvas px-3 py-2.5">
         {/* Output Mode Switch */}
         <div className="flex items-center justify-between gap-2">
           <div
             role="tablist"
             aria-label="Export structure mode"
-            className="inline-flex rounded-md border border-slate-700/80 bg-slate-950 p-0.5"
+            className="inline-flex rounded-[3px] border border-line bg-tray p-0.5"
           >
             <button
               type="button"
               role="tab"
               aria-selected={outputMode === 'project'}
               onClick={() => setOutputMode('project')}
-              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                 outputMode === 'project'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-paper text-ink border border-line-strong'
+                  : 'border border-transparent text-ink-secondary hover:text-ink'
               }`}
             >
               <Layers className="h-3 w-3" />
@@ -198,10 +217,10 @@ export function CodePreview({
               role="tab"
               aria-selected={outputMode === 'single'}
               onClick={() => setOutputMode('single')}
-              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
                 outputMode === 'single'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-paper text-ink border border-line-strong'
+                  : 'border border-transparent text-ink-secondary hover:text-ink'
               }`}
             >
               <FileCode2 className="h-3 w-3" />
@@ -210,8 +229,8 @@ export function CodePreview({
           </div>
 
           {outputMode === 'project' && (
-            <span className="font-mono text-[10px] text-slate-400">
-              {projectBundle.files.length} files
+            <span className="font-mono text-[10px] font-medium tabular-nums text-ink-muted">
+              {projectBundle.files.length} FILES
             </span>
           )}
         </div>
@@ -220,15 +239,15 @@ export function CodePreview({
           <div>
             <label
               htmlFor="framework-select"
-              className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400"
+              className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted"
             >
-              Target Framework
+              Framework
             </label>
             <select
               id="framework-select"
               value={framework}
               onChange={(e) => onFrameworkChange(e.target.value as TargetFramework)}
-              className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              className="w-full rounded-[3px] border border-line-strong bg-paper px-2 py-1.5 text-xs text-ink focus:border-ink"
             >
               {FRAMEWORK_LIST.map((fw) => (
                 <option key={fw.id} value={fw.id}>
@@ -241,17 +260,17 @@ export function CodePreview({
           <div>
             <label
               htmlFor="test-name-input"
-              className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400"
+              className="mb-1 block font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted"
             >
-              Test / Suite Name
+              Suite Name
             </label>
             <input
               id="test-name-input"
               type="text"
               value={testName}
               onChange={(e) => onTestNameChange(e.target.value)}
-              placeholder="Recorded Test Flow"
-              className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              placeholder="Checkout Smoke Flow"
+              className="w-full rounded-[3px] border border-line-strong bg-paper px-2 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-ink"
             />
           </div>
         </div>
@@ -260,12 +279,12 @@ export function CodePreview({
           <button
             type="button"
             onClick={handleDownloadPrimary}
-            className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-[3px] border border-ink bg-ink px-2.5 py-1.5 text-[11px] font-semibold text-canvas transition-colors hover:bg-ink-soft active:translate-y-px cursor-pointer"
           >
             {outputMode === 'project' ? (
               <>
                 <FolderArchive className="h-3.5 w-3.5" />
-                <span>Download Project (.zip)</span>
+                <span>Download .zip</span>
               </>
             ) : (
               <>
@@ -278,16 +297,16 @@ export function CodePreview({
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-100 ring-1 ring-slate-700 transition hover:bg-slate-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-[3px] border border-line-strong bg-paper px-2.5 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-tray active:translate-y-px cursor-pointer"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="text-emerald-300">Copied</span>
+                <Check className="h-3.5 w-3.5 text-assert-text" />
+                <span className="text-assert-text">Copied</span>
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-slate-300" />
+                <Copy className="h-3.5 w-3.5 text-ink-secondary" />
                 <span>{outputMode === 'project' ? 'Copy File' : 'Copy'}</span>
               </>
             )}
@@ -296,60 +315,64 @@ export function CodePreview({
           <button
             type="button"
             onClick={handleExportIr}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-[3px] border border-line-strong bg-paper px-2.5 py-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-tray hover:text-ink active:translate-y-px cursor-pointer"
           >
-            <FileJson className="h-3.5 w-3.5 text-amber-400" />
-            <span>Export IR</span>
+            <FileJson className="h-3.5 w-3.5" />
+            <span>IR JSON</span>
           </button>
         </div>
       </div>
 
-      {/* Collapsible 3-Layer File Tree Explorer */}
+      {/* Collapsible 3-Layer File Tree */}
       {outputMode === 'project' && (
-        <div className="shrink-0 border-b border-slate-800 bg-slate-950/90">
+        <div className="shrink-0 border-b border-line bg-paper">
           <button
             type="button"
             onClick={() => setTreeExpanded((prev) => !prev)}
-            className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-slate-300 hover:bg-slate-900 cursor-pointer"
+            className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[11px] font-medium text-ink hover:bg-canvas cursor-pointer"
           >
             <span className="inline-flex items-center gap-1.5 truncate font-mono">
               {treeExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
               ) : (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
               )}
-              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-              <span className="truncate">{projectBundle.rootDir}/</span>
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+              <span className="truncate font-semibold">{projectBundle.rootDir}/</span>
             </span>
-            <span className="shrink-0 text-[10px] text-slate-500">
-              {treeExpanded ? 'Hide tree' : 'Show tree'}
+            <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              {treeExpanded ? 'Hide' : 'Show'}
             </span>
           </button>
 
           {treeExpanded && (
             <ul
               aria-label="Generated project files"
-              className="max-h-40 divide-y divide-slate-900 overflow-y-auto border-t border-slate-800/80 px-1.5 py-1"
+              className="max-h-40 divide-y divide-line/60 overflow-y-auto border-t border-line px-1.5 py-1"
             >
               {projectBundle.files.map((file) => {
                 const isSelected = activeFile?.path === file.path;
-                const badge = LAYER_BADGE[file.layer];
+                const tag = LAYER_TAG[file.layer];
                 return (
                   <li key={file.path}>
                     <button
                       type="button"
                       onClick={() => setSelectedPath(file.path)}
-                      className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left transition cursor-pointer ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2 py-1 text-left transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-indigo-600/20 text-indigo-200 ring-1 ring-indigo-500/40'
-                          : 'text-slate-300 hover:bg-slate-900'
+                          ? 'bg-ink text-canvas'
+                          : 'text-ink hover:bg-tray-hover'
                       }`}
                     >
                       <span className="truncate font-mono text-[11px]">{file.path}</span>
                       <span
-                        className={`shrink-0 rounded px-1.5 py-0.2 font-mono text-[9px] font-semibold ring-1 ${badge.className}`}
+                        className={`shrink-0 rounded-[2px] border px-1 py-0.2 font-mono text-[9px] font-semibold tracking-tight ${
+                          isSelected
+                            ? 'border-canvas/30 bg-canvas/10 text-canvas'
+                            : tag.className
+                        }`}
                       >
-                        {badge.label}
+                        {tag.label}
                       </span>
                     </button>
                   </li>
@@ -360,20 +383,23 @@ export function CodePreview({
         </div>
       )}
 
-      {/* Active File Sub-header in Project Mode */}
+      {/* Active File Strip Above Code Viewport */}
       {outputMode === 'project' && activeFile && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5">
-          <span className="truncate font-mono text-[11px] font-medium text-slate-200">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-code-line bg-code-bar px-3 py-1.5">
+          <span className="truncate font-mono text-[11px] font-medium text-[#ebe7dc]">
             {activeFile.path}
           </span>
-          <span className="truncate text-[10px] text-slate-400" title={activeFile.description}>
+          <span
+            className="truncate text-[10px] text-[#9f998c]"
+            title={activeFile.description}
+          >
             {activeFile.description}
           </span>
         </div>
       )}
 
-      {/* CodeMirror 6 Read-Only Syntax Highlighted Viewer */}
-      <div className="min-h-0 flex-1 overflow-auto bg-[#282c34]">
+      {/* Recessed Warm Carbon Code Display */}
+      <div className="min-h-0 flex-1 overflow-auto bg-code-bg">
         <CodeMirror
           value={displayedContent}
           height="100%"

@@ -68,10 +68,37 @@ function buildBasePageFile(): GeneratedProjectFile {
     "import { expect, type FrameLocator, type Locator, type Page } from '@playwright/test';",
     '',
     'export abstract class BasePage {',
-    '  constructor(protected readonly page: Page) {}',
+    '  constructor(protected page: Page) {}',
+    '',
+    '  setPage(page: Page): void {',
+    '    this.page = page;',
+    '  }',
     '',
     '  async navigate(url: string): Promise<void> {',
     '    await this.page.goto(url);',
+    '  }',
+    '',
+    '  async goBack(): Promise<void> {',
+    '    await this.page.goBack();',
+    '  }',
+    '',
+    '  async goForward(): Promise<void> {',
+    '    await this.page.goForward();',
+    '  }',
+    '',
+    '  async reload(): Promise<void> {',
+    '    await this.page.reload();',
+    '  }',
+    '',
+    '  async scrollTo(x: number, y: number): Promise<void> {',
+    '    await this.page.evaluate(({ scrollX, scrollY }) => window.scrollTo(scrollX, scrollY), {',
+    '      scrollX: x,',
+    '      scrollY: y,',
+    '    });',
+    '  }',
+    '',
+    '  async captureScreenshot(filename: string): Promise<void> {',
+    '    await this.page.screenshot({ path: `screenshots/${filename}`, fullPage: true });',
     '  }',
     '',
     '  protected resolve(selector: string, frameXPaths: readonly string[] = []): Locator {',
@@ -118,7 +145,17 @@ function buildPageObjectFile(page: PageModel): GeneratedProjectFile {
   const emitted = new Set<string>();
 
   for (const item of page.steps) {
-    if (item.step.type === 'navigate') {
+    if (
+      item.step.type === 'navigate' ||
+      item.step.type === 'goBack' ||
+      item.step.type === 'goForward' ||
+      item.step.type === 'reload' ||
+      item.step.type === 'scroll' ||
+      item.step.type === 'screenshot' ||
+      item.step.type === 'openNewTab' ||
+      item.step.type === 'switchWindow' ||
+      item.step.type === 'closeWindow'
+    ) {
       continue;
     }
     if (emitted.has(item.actionCamel)) {
@@ -206,14 +243,46 @@ function buildWorkflowFile(
   flowPascal: string
 ): GeneratedProjectFile {
   const lines: string[] = [
-    "import type { Page } from '@playwright/test';",
+    "import { expect, type BrowserContext, type Page } from '@playwright/test';",
     ...pages.map((p) => `import { ${p.pascalName} } from '../pages/${p.pascalName}';`),
     '',
     `export class ${flowPascal}Workflow {`,
+    '  private activePage: Page;',
+    '  private readonly context: BrowserContext;',
     ...pages.map((p) => `  private readonly ${p.slug}: ${p.pascalName};`),
     '',
     '  constructor(page: Page) {',
+    '    this.activePage = page;',
+    '    this.context = page.context();',
     ...pages.map((p) => `    this.${p.slug} = new ${p.pascalName}(page);`),
+    '  }',
+    '',
+    '  private bindActivePage(page: Page): void {',
+    '    this.activePage = page;',
+    ...pages.map((p) => `    this.${p.slug}.setPage(page);`),
+    '  }',
+    '',
+    '  private async openNewTab(url: string): Promise<void> {',
+    '    const newPage = await this.context.newPage();',
+    '    await newPage.goto(url);',
+    '    this.bindActivePage(newPage);',
+    '  }',
+    '',
+    '  private async switchWindow(index: number): Promise<void> {',
+    '    await expect.poll(() => this.context.pages().length).toBeGreaterThan(index);',
+    '    const target = this.context.pages()[index] ?? this.activePage;',
+    '    await target.bringToFront();',
+    "    await target.waitForLoadState('domcontentloaded');",
+    '    this.bindActivePage(target);',
+    '  }',
+    '',
+    '  private async closeWindow(): Promise<void> {',
+    '    await this.activePage.close();',
+    '    const remaining = this.context.pages();',
+    '    const fallback = remaining[remaining.length - 1];',
+    '    if (fallback) {',
+    '      this.bindActivePage(fallback);',
+    '    }',
     '  }',
     '',
   ];
@@ -233,6 +302,26 @@ function buildWorkflowFile(
       lines.push(
         `    await this.${item.pageSlug}.navigate(${quoteTsString(item.step.url ?? 'about:blank')});`
       );
+    } else if (item.step.type === 'goBack') {
+      lines.push(`    await this.${item.pageSlug}.goBack();`);
+    } else if (item.step.type === 'goForward') {
+      lines.push(`    await this.${item.pageSlug}.goForward();`);
+    } else if (item.step.type === 'reload') {
+      lines.push(`    await this.${item.pageSlug}.reload();`);
+    } else if (item.step.type === 'scroll') {
+      const x = Math.round(item.step.scrollX ?? 0);
+      const y = Math.round(item.step.scrollY ?? 0);
+      lines.push(`    await this.${item.pageSlug}.scrollTo(${x}, ${y});`);
+    } else if (item.step.type === 'screenshot') {
+      const filename = item.step.value?.trim() || 'screenshot.png';
+      lines.push(`    await this.${item.pageSlug}.captureScreenshot(${quoteTsString(filename)});`);
+    } else if (item.step.type === 'openNewTab') {
+      lines.push(`    await this.openNewTab(${quoteTsString(item.step.url ?? 'about:blank')});`);
+    } else if (item.step.type === 'switchWindow') {
+      const idx = Math.max(0, Math.round(item.step.windowIndex ?? 0));
+      lines.push(`    await this.switchWindow(${idx});`);
+    } else if (item.step.type === 'closeWindow') {
+      lines.push('    await this.closeWindow();');
     } else {
       const passesValue =
         !item.step.isSensitive &&

@@ -18,13 +18,13 @@ function resolvePlaywrightSelector(step: RecordedStep): string {
   return `xpath=${loc.xpath}`;
 }
 
-function buildLocatorExpr(step: RecordedStep): string {
+function buildLocatorExpr(step: RecordedStep, pageVar: string): string {
   const loc: LocatorBundle | undefined = step.locators;
   if (!loc) {
-    return 'page.locator("body")';
+    return `${pageVar}.locator("body")`;
   }
 
-  let base = 'page';
+  let base = pageVar;
   for (const frameXPath of loc.frameXPaths) {
     base += `.frame_locator(${quotePythonString(`xpath=${frameXPath}`)})`;
   }
@@ -43,6 +43,10 @@ function resolveValueExpr(step: RecordedStep): string {
 export const generatePlaywrightPy: GeneratorFn = (steps, options) => {
   const fnName = toPythonIdentifier(options.testName, 'recorded_flow');
   const hasSensitive = steps.some((step) => step.isSensitive);
+  const hasMultiWindow = steps.some(
+    (s) => s.type === 'openNewTab' || s.type === 'switchWindow' || s.type === 'closeWindow'
+  );
+  const pageVar = hasMultiWindow ? 'active_page' : 'page';
 
   const lines: string[] = [];
   if (hasSensitive) {
@@ -60,6 +64,11 @@ export const generatePlaywrightPy: GeneratorFn = (steps, options) => {
     return lines.join('\n');
   }
 
+  if (hasMultiWindow) {
+    lines.push('    context = page.context');
+    lines.push('    active_page = page');
+  }
+
   for (const step of steps) {
     if (step.locators?.inShadowDom) {
       lines.push(
@@ -67,11 +76,20 @@ export const generatePlaywrightPy: GeneratorFn = (steps, options) => {
       );
     }
 
-    const locator = buildLocatorExpr(step);
+    const locator = buildLocatorExpr(step, pageVar);
 
     switch (step.type) {
       case 'navigate':
-        lines.push(`    page.goto(${quotePythonString(step.url ?? 'about:blank')})`);
+        lines.push(`    ${pageVar}.goto(${quotePythonString(step.url ?? 'about:blank')})`);
+        break;
+      case 'goBack':
+        lines.push(`    ${pageVar}.go_back()`);
+        break;
+      case 'goForward':
+        lines.push(`    ${pageVar}.go_forward()`);
+        break;
+      case 'reload':
+        lines.push(`    ${pageVar}.reload()`);
         break;
       case 'click':
         lines.push(`    ${locator}.click()`);
@@ -95,8 +113,39 @@ export const generatePlaywrightPy: GeneratorFn = (steps, options) => {
         if (step.locators) {
           lines.push(`    ${locator}.press(${quotePythonString(step.key ?? 'Enter')})`);
         } else {
-          lines.push(`    page.keyboard.press(${quotePythonString(step.key ?? 'Enter')})`);
+          lines.push(`    ${pageVar}.keyboard.press(${quotePythonString(step.key ?? 'Enter')})`);
         }
+        break;
+      case 'scroll': {
+        const x = Math.round(step.scrollX ?? 0);
+        const y = Math.round(step.scrollY ?? 0);
+        lines.push(`    ${pageVar}.evaluate("([x, y]) => window.scrollTo(x, y)", [${x}, ${y}])`);
+        break;
+      }
+      case 'screenshot': {
+        const filename = step.value?.trim() || 'screenshot.png';
+        lines.push(
+          `    ${pageVar}.screenshot(path=${quotePythonString(`screenshots/${filename}`)}, full_page=True)`
+        );
+        break;
+      }
+      case 'openNewTab':
+        lines.push('    active_page = context.new_page()');
+        lines.push(`    active_page.goto(${quotePythonString(step.url ?? 'about:blank')})`);
+        break;
+      case 'switchWindow': {
+        const idx = Math.max(0, Math.round(step.windowIndex ?? 0));
+        lines.push(`    while len(context.pages) <= ${idx}:`);
+        lines.push('        context.wait_for_event("page")');
+        lines.push(`    active_page = context.pages[${idx}]`);
+        lines.push('    active_page.bring_to_front()');
+        lines.push('    active_page.wait_for_load_state("domcontentloaded")');
+        break;
+      }
+      case 'closeWindow':
+        lines.push('    active_page.close()');
+        lines.push('    if context.pages:');
+        lines.push('        active_page = context.pages[-1]');
         break;
       case 'assertVisible':
         lines.push(`    expect(${locator}).to_be_visible()`);

@@ -87,6 +87,7 @@ function buildLocatorsFile(page: PageModel): GeneratedProjectFile {
 function buildBasePageFile(): GeneratedProjectFile {
   const content = [
     '"""Layer 2a — Base Selenium Page Object with WebDriverWait, iframes, and shadow_root traversal."""',
+    'import os',
     'from collections.abc import Callable',
     'from typing import TypeVar',
     'from selenium.webdriver.common.action_chains import ActionChains',
@@ -107,6 +108,35 @@ function buildBasePageFile(): GeneratedProjectFile {
     '',
     '    def navigate(self, url: str) -> None:',
     '        self.driver.get(url)',
+    '',
+    '    def go_back(self) -> None:',
+    '        self.driver.back()',
+    '',
+    '    def go_forward(self) -> None:',
+    '        self.driver.forward()',
+    '',
+    '    def reload(self) -> None:',
+    '        self.driver.refresh()',
+    '',
+    '    def scroll_to(self, x: int, y: int) -> None:',
+    '        self.driver.execute_script("window.scrollTo(arguments[0], arguments[1]);", x, y)',
+    '',
+    '    def capture_screenshot(self, filename: str) -> None:',
+    '        os.makedirs("screenshots", exist_ok=True)',
+    '        self.driver.save_screenshot(f"screenshots/{filename}")',
+    '',
+    '    def open_new_tab(self, url: str) -> None:',
+    '        self.driver.switch_to.new_window("tab")',
+    '        self.driver.get(url)',
+    '',
+    '    def switch_window(self, index: int) -> None:',
+    '        self.wait.until(lambda d: len(d.window_handles) > index)',
+    '        self.driver.switch_to.window(self.driver.window_handles[index])',
+    '',
+    '    def close_window(self) -> None:',
+    '        self.driver.close()',
+    '        if self.driver.window_handles:',
+    '            self.driver.switch_to.window(self.driver.window_handles[-1])',
     '',
     '    def _with_frames(self, frame_xpaths: tuple[str, ...], action: Callable[[], T]) -> T:',
     '        if not frame_xpaths:',
@@ -225,7 +255,17 @@ function buildPageObjectFile(page: PageModel): GeneratedProjectFile {
   const emitted = new Set<string>();
 
   for (const item of page.steps) {
-    if (item.step.type === 'navigate') {
+    if (
+      item.step.type === 'navigate' ||
+      item.step.type === 'goBack' ||
+      item.step.type === 'goForward' ||
+      item.step.type === 'reload' ||
+      item.step.type === 'scroll' ||
+      item.step.type === 'screenshot' ||
+      item.step.type === 'openNewTab' ||
+      item.step.type === 'switchWindow' ||
+      item.step.type === 'closeWindow'
+    ) {
       continue;
     }
     if (emitted.has(item.actionSnake)) {
@@ -338,6 +378,28 @@ function buildWorkflowFile(
       lines.push(
         `        self.${item.pageSlug}.navigate(${quotePythonString(item.step.url ?? 'about:blank')})`
       );
+    } else if (item.step.type === 'goBack') {
+      lines.push(`        self.${item.pageSlug}.go_back()`);
+    } else if (item.step.type === 'goForward') {
+      lines.push(`        self.${item.pageSlug}.go_forward()`);
+    } else if (item.step.type === 'reload') {
+      lines.push(`        self.${item.pageSlug}.reload()`);
+    } else if (item.step.type === 'scroll') {
+      const x = Math.round(item.step.scrollX ?? 0);
+      const y = Math.round(item.step.scrollY ?? 0);
+      lines.push(`        self.${item.pageSlug}.scroll_to(${x}, ${y})`);
+    } else if (item.step.type === 'screenshot') {
+      const filename = item.step.value?.trim() || 'screenshot.png';
+      lines.push(`        self.${item.pageSlug}.capture_screenshot(${quotePythonString(filename)})`);
+    } else if (item.step.type === 'openNewTab') {
+      lines.push(
+        `        self.${item.pageSlug}.open_new_tab(${quotePythonString(item.step.url ?? 'about:blank')})`
+      );
+    } else if (item.step.type === 'switchWindow') {
+      const idx = Math.max(0, Math.round(item.step.windowIndex ?? 0));
+      lines.push(`        self.${item.pageSlug}.switch_window(${idx})`);
+    } else if (item.step.type === 'closeWindow') {
+      lines.push(`        self.${item.pageSlug}.close_window()`);
     } else {
       const passesValue =
         !item.step.isSensitive &&

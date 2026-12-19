@@ -106,6 +106,40 @@ describe('stepOptimizer', () => {
     expect(next).toHaveLength(1);
     expect(next).not.toBe(original);
   });
+
+  it('merges consecutive scroll steps and deduplicates consecutive switchWindow to the same windowIndex', () => {
+    const steps: RecordedStep[] = [
+      { id: '1', timestamp: 100, type: 'scroll', scrollX: 0, scrollY: 200 },
+      { id: '2', timestamp: 500, type: 'scroll', scrollX: 0, scrollY: 840 },
+      { id: '3', timestamp: 900, type: 'switchWindow', windowIndex: 1, url: 'https://example.com/docs' },
+      { id: '4', timestamp: 920, type: 'switchWindow', windowIndex: 1, url: 'https://example.com/docs' },
+      { id: '5', timestamp: 940, type: 'navigate', url: 'https://example.com/docs' },
+    ];
+
+    const optimized = optimizeSteps(steps);
+    expect(optimized).toHaveLength(2);
+    expect(optimized[0]?.type).toBe('scroll');
+    expect(optimized[0]?.scrollY).toBe(840);
+    expect(optimized[1]?.type).toBe('switchWindow');
+    expect(optimized[1]?.windowIndex).toBe(1);
+  });
+
+  it('drops redundant navigate immediately after goBack, goForward, or reload to the same URL', () => {
+    const steps: RecordedStep[] = [
+      { id: '1', timestamp: 100, type: 'goBack', url: 'https://example.com/home' },
+      { id: '2', timestamp: 150, type: 'navigate', url: 'https://example.com/home' },
+      { id: '3', timestamp: 500, type: 'reload', url: 'https://example.com/home' },
+      { id: '4', timestamp: 560, type: 'navigate', url: 'https://example.com/home' },
+      { id: '5', timestamp: 900, type: 'goForward', url: 'https://example.com/next' },
+      { id: '6', timestamp: 950, type: 'navigate', url: 'https://example.com/next' },
+      { id: '7', timestamp: 1200, type: 'openNewTab', url: 'https://example.com/other', windowIndex: 1 },
+      { id: '8', timestamp: 1250, type: 'navigate', url: 'https://example.com/other' },
+    ];
+
+    const optimized = optimizeSteps(steps);
+    expect(optimized).toHaveLength(4);
+    expect(optimized.map((s) => s.type)).toEqual(['goBack', 'reload', 'goForward', 'openNewTab']);
+  });
 });
 
 describe('EventCaptureEngine debouncing, masking, isolation & cleanup', () => {
@@ -205,6 +239,28 @@ describe('EventCaptureEngine debouncing, masking, isolation & cleanup', () => {
     expect(captured[0]?.type).toBe('assertText');
     expect(captured[0]?.value).toBe('Delete Account');
 
+    engine.stop();
+  });
+
+  it('debounces top-level scroll events into a single scroll step', () => {
+    const captured: RecordedStep[] = [];
+    const engine = new EventCaptureEngine((step) => captured.push(step));
+    engine.start(false);
+
+    Object.defineProperty(window, 'scrollY', { value: 180, configurable: true });
+    window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(200);
+
+    Object.defineProperty(window, 'scrollY', { value: 640, configurable: true });
+    window.dispatchEvent(new Event('scroll'));
+    expect(captured).toHaveLength(0);
+
+    vi.advanceTimersByTime(400);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.type).toBe('scroll');
+    expect(captured[0]?.scrollY).toBe(640);
+
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
     engine.stop();
   });
 });

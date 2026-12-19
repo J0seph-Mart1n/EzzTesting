@@ -1,5 +1,8 @@
 export type ActionType =
   | 'navigate'
+  | 'goBack'
+  | 'goForward'
+  | 'reload'
   | 'click'
   | 'dblclick'
   | 'fill'
@@ -7,6 +10,11 @@ export type ActionType =
   | 'check'
   | 'uncheck'
   | 'press'
+  | 'scroll'
+  | 'screenshot'
+  | 'openNewTab'
+  | 'switchWindow'
+  | 'closeWindow'
   | 'assertVisible'
   | 'assertText'
   | 'assertValue';
@@ -29,6 +37,10 @@ export interface RecordedStep {
   url?: string;
   value?: string;
   key?: string;
+  scrollX?: number;
+  scrollY?: number;
+  windowIndex?: number;
+  windowTitle?: string;
   isSensitive?: boolean; // True for input[type="password"] -> emits env var placeholder
   locators?: LocatorBundle;
   preferredStrategy?: LocatorStrategy;
@@ -44,10 +56,17 @@ export type TargetFramework =
 
 export type RecordingStatus = 'idle' | 'recording' | 'paused';
 
+export interface TabNavigationHistory {
+  urls: string[];
+  index: number;
+}
+
 export interface SessionState {
   status: RecordingStatus;
   assertMode: boolean;
   activeTabId: number | null;
+  trackedTabIds: number[];
+  tabHistories: Record<string, TabNavigationHistory>;
   targetUrl: string;
   steps: RecordedStep[];
 }
@@ -67,6 +86,8 @@ export const DEFAULT_SESSION_STATE: SessionState = {
   status: 'idle',
   assertMode: false,
   activeTabId: null,
+  trackedTabIds: [],
+  tabHistories: {},
   targetUrl: '',
   steps: [],
 };

@@ -82,6 +82,21 @@ function buildBasePageFile(): GeneratedProjectFile {
     '    def navigate(self, url: str) -> None:',
     '        self.page.goto(url)',
     '',
+    '    def go_back(self) -> None:',
+    '        self.page.go_back()',
+    '',
+    '    def go_forward(self) -> None:',
+    '        self.page.go_forward()',
+    '',
+    '    def reload(self) -> None:',
+    '        self.page.reload()',
+    '',
+    '    def scroll_to(self, x: int, y: int) -> None:',
+    '        self.page.evaluate("([x, y]) => window.scrollTo(x, y)", [x, y])',
+    '',
+    '    def capture_screenshot(self, filename: str) -> None:',
+    '        self.page.screenshot(path=f"screenshots/{filename}", full_page=True)',
+    '',
     '    def resolve(self, selector: str, frame_xpaths: tuple[str, ...] = ()) -> Locator:',
     '        scope = self.page',
     '        for frame_xpath in frame_xpaths:',
@@ -122,7 +137,17 @@ function buildPageObjectFile(page: PageModel): GeneratedProjectFile {
   const emittedMethods = new Set<string>();
 
   for (const item of page.steps) {
-    if (item.step.type === 'navigate') {
+    if (
+      item.step.type === 'navigate' ||
+      item.step.type === 'goBack' ||
+      item.step.type === 'goForward' ||
+      item.step.type === 'reload' ||
+      item.step.type === 'scroll' ||
+      item.step.type === 'screenshot' ||
+      item.step.type === 'openNewTab' ||
+      item.step.type === 'switchWindow' ||
+      item.step.type === 'closeWindow'
+    ) {
       continue;
     }
     if (emittedMethods.has(item.actionSnake)) {
@@ -225,7 +250,30 @@ function buildWorkflowFile(
     `class ${flowPascal}Workflow:`,
     '    def __init__(self, page: Page) -> None:',
     '        self.page = page',
+    '        self.context = page.context',
     ...pages.map((p) => `        self.${p.slug} = ${p.pascalName}(page)`),
+    '',
+    '    def _bind_active_page(self, active_page: Page) -> None:',
+    '        self.page = active_page',
+    ...pages.map((p) => `        self.${p.slug}.page = active_page`),
+    '',
+    '    def _open_new_tab(self, url: str) -> None:',
+    '        new_page = self.context.new_page()',
+    '        new_page.goto(url)',
+    '        self._bind_active_page(new_page)',
+    '',
+    '    def _switch_window(self, index: int) -> None:',
+    '        while len(self.context.pages) <= index:',
+    '            self.context.wait_for_event("page")',
+    '        target = self.context.pages[index]',
+    '        target.bring_to_front()',
+    '        target.wait_for_load_state("domcontentloaded")',
+    '        self._bind_active_page(target)',
+    '',
+    '    def _close_window(self) -> None:',
+    '        self.page.close()',
+    '        if self.context.pages:',
+    '            self._bind_active_page(self.context.pages[-1])',
     '',
   ];
 
@@ -242,6 +290,28 @@ function buildWorkflowFile(
 
     if (item.step.type === 'navigate') {
       lines.push(`        self.${item.pageSlug}.navigate(${quotePythonString(item.step.url ?? 'about:blank')})`);
+    } else if (item.step.type === 'goBack') {
+      lines.push(`        self.${item.pageSlug}.go_back()`);
+    } else if (item.step.type === 'goForward') {
+      lines.push(`        self.${item.pageSlug}.go_forward()`);
+    } else if (item.step.type === 'reload') {
+      lines.push(`        self.${item.pageSlug}.reload()`);
+    } else if (item.step.type === 'scroll') {
+      const x = Math.round(item.step.scrollX ?? 0);
+      const y = Math.round(item.step.scrollY ?? 0);
+      lines.push(`        self.${item.pageSlug}.scroll_to(${x}, ${y})`);
+    } else if (item.step.type === 'screenshot') {
+      const filename = item.step.value?.trim() || 'screenshot.png';
+      lines.push(`        self.${item.pageSlug}.capture_screenshot(${quotePythonString(filename)})`);
+    } else if (item.step.type === 'openNewTab') {
+      lines.push(
+        `        self._open_new_tab(${quotePythonString(item.step.url ?? 'about:blank')})`
+      );
+    } else if (item.step.type === 'switchWindow') {
+      const idx = Math.max(0, Math.round(item.step.windowIndex ?? 0));
+      lines.push(`        self._switch_window(${idx})`);
+    } else if (item.step.type === 'closeWindow') {
+      lines.push('        self._close_window()');
     } else {
       const passesValue =
         !item.step.isSensitive &&

@@ -128,6 +128,10 @@ export function App() {
     void dispatchCommand({ type: 'SET_ASSERT_MODE', enabled: !session.assertMode });
   };
 
+  const handleAddScreenshot = () => {
+    void dispatchCommand({ type: 'ADD_SCREENSHOT_STEP' });
+  };
+
   const handleClearSteps = () => {
     setEditingStep(null);
     void dispatchCommand({ type: 'CLEAR_STEPS' });
@@ -150,7 +154,7 @@ export function App() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex h-full flex-col overflow-hidden bg-canvas text-ink">
       <ControlBar
         status={session.status}
         assertMode={session.assertMode}
@@ -164,49 +168,56 @@ export function App() {
         onResumeRecording={handleResumeRecording}
         onStopRecording={handleStopRecording}
         onToggleAssertMode={handleToggleAssertMode}
+        onAddScreenshot={handleAddScreenshot}
         onClearSteps={handleClearSteps}
       />
 
-      {/* Workspace Tabs */}
+      {/* Hairline Workspace Tabs */}
       <nav
         aria-label="Workspace views"
-        className="flex shrink-0 border-b border-slate-800 bg-slate-900/50 px-3"
+        role="tablist"
+        className="flex shrink-0 border-b border-line bg-paper px-3"
       >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'steps'}
           onClick={() => setActiveTab('steps')}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
             activeTab === 'steps'
-              ? 'border-indigo-500 text-indigo-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-ink text-ink'
+              : 'border-transparent text-ink-muted hover:text-ink'
           }`}
         >
           <ListOrdered className="h-3.5 w-3.5" />
           <span>Steps</span>
-          <span className="rounded-full bg-slate-800 px-1.5 py-0.2 font-mono text-[10px] text-slate-300">
+          <span className="rounded-[2px] border border-line bg-canvas px-1.5 font-mono text-[10px] font-medium tabular-nums text-ink-secondary">
             {session.steps.length}
           </span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'code'}
           onClick={() => setActiveTab('code')}
-          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
             activeTab === 'code'
-              ? 'border-indigo-500 text-indigo-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-ink text-ink'
+              : 'border-transparent text-ink-muted hover:text-ink'
           }`}
         >
           <Code2 className="h-3.5 w-3.5" />
-          <span>Code Preview</span>
+          <span>Code</span>
         </button>
       </nav>
 
       {/* Active Workspace Pane */}
-      <main className="min-h-0 flex-1 overflow-y-auto">
+      <main className="min-h-0 flex-1 overflow-y-auto bg-canvas">
         {activeTab === 'steps' ? (
           <StepList
             steps={session.steps}
+            onStartRecording={handleStartRecording}
             onEditStep={setEditingStep}
             onDeleteStep={handleDeleteStep}
             onReorderStep={handleReorderStep}

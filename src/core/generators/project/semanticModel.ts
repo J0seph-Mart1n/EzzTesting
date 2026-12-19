@@ -233,6 +233,15 @@ function buildActionNames(step: RecordedStep, locator?: LocatorSymbol): {
     case 'navigate':
       verb = 'Open';
       break;
+    case 'goBack':
+      verb = 'Navigate Back On';
+      break;
+    case 'goForward':
+      verb = 'Navigate Forward On';
+      break;
+    case 'reload':
+      verb = 'Refresh';
+      break;
     case 'click':
       verb = 'Click';
       break;
@@ -253,6 +262,21 @@ function buildActionNames(step: RecordedStep, locator?: LocatorSymbol): {
       break;
     case 'press':
       verb = `Press ${toHumanTitle(step.key ?? 'Enter', 'Enter')} On`;
+      break;
+    case 'scroll':
+      verb = 'Scroll';
+      break;
+    case 'screenshot':
+      verb = 'Capture Screenshot Of';
+      break;
+    case 'openNewTab':
+      verb = 'Open New Tab On';
+      break;
+    case 'switchWindow':
+      verb = 'Switch Window On';
+      break;
+    case 'closeWindow':
+      verb = 'Close Window On';
       break;
     case 'assertVisible':
       verb = 'Verify Visible';
@@ -283,6 +307,12 @@ function buildGherkinSentence(
   switch (step.type) {
     case 'navigate':
       return `the user opens "${safeGherkinText(step.url ?? 'about:blank')}"`;
+    case 'goBack':
+      return 'the user navigates back in browser history';
+    case 'goForward':
+      return 'the user navigates forward in browser history';
+    case 'reload':
+      return 'the user refreshes the current page';
     case 'click':
       return `the user clicks "${target}" on ${pageHuman}`;
     case 'dblclick':
@@ -300,6 +330,25 @@ function buildGherkinSentence(
       return `the user unchecks "${target}" on ${pageHuman}`;
     case 'press':
       return `the user presses "${safeGherkinText(step.key ?? 'Enter')}" on "${target}" in ${pageHuman}`;
+    case 'scroll': {
+      const x = Math.round(step.scrollX ?? 0);
+      const y = Math.round(step.scrollY ?? 0);
+      return `the user scrolls to position (${x}, ${y}) on ${pageHuman}`;
+    }
+    case 'screenshot': {
+      const filename = safeGherkinText(step.value?.trim() || 'screenshot.png');
+      return `a screenshot is captured as "${filename}"`;
+    }
+    case 'openNewTab':
+      return `the user opens a new tab to "${safeGherkinText(step.url ?? 'about:blank')}"`;
+    case 'switchWindow': {
+      const num = Math.max(0, Math.round(step.windowIndex ?? 0)) + 1;
+      return `the user switches to browser window ${num}`;
+    }
+    case 'closeWindow': {
+      const num = Math.max(0, Math.round(step.windowIndex ?? 0)) + 1;
+      return `the user closes browser window ${num}`;
+    }
     case 'assertVisible':
       return `"${target}" should be visible on ${pageHuman}`;
     case 'assertText':
@@ -420,7 +469,12 @@ export function buildSemanticProjectModel(
   let lastPrimaryKeyword: 'Given' | 'When' | 'Then' | null = null;
 
   steps.forEach((step, idx) => {
-    if (step.type === 'navigate') {
+    if (
+      step.type === 'navigate' ||
+      step.type === 'openNewTab' ||
+      ((step.type === 'switchWindow' || step.type === 'goBack' || step.type === 'goForward') &&
+        step.url)
+    ) {
       currentPage = getOrCreatePage(step.url);
     }
 

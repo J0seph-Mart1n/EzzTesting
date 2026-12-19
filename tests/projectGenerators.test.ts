@@ -189,6 +189,55 @@ describe('3-Layer Production Project Generators', () => {
       expect(bundle.files.length).toBeGreaterThan(0);
     }
   });
+
+  it('supports scroll, screenshot, switchWindow, and closeWindow across all 6 3-layer projects', () => {
+    const stepsWithWindows: RecordedStep[] = [
+      ...MULTI_PAGE_IR,
+      { id: 'w-1', timestamp: 1800, type: 'scroll', scrollX: 0, scrollY: 500 },
+      { id: 'w-2', timestamp: 1900, type: 'screenshot', value: 'payment_view.png' },
+      {
+        id: 'w-3',
+        timestamp: 2000,
+        type: 'switchWindow',
+        windowIndex: 1,
+        url: 'https://shop.example.com/receipt',
+      },
+      { id: 'w-4', timestamp: 2100, type: 'closeWindow', windowIndex: 1 },
+      {
+        id: 'w-5',
+        timestamp: 2200,
+        type: 'switchWindow',
+        windowIndex: 0,
+        url: 'https://shop.example.com/checkout/payment',
+      },
+      { id: 'w-6', timestamp: 2300, type: 'goBack', url: 'https://shop.example.com/login' },
+      { id: 'w-7', timestamp: 2400, type: 'goForward', url: 'https://shop.example.com/checkout/payment' },
+      { id: 'w-8', timestamp: 2500, type: 'reload', url: 'https://shop.example.com/checkout/payment' },
+      { id: 'w-9', timestamp: 2600, type: 'openNewTab', url: 'https://docs.example.com/help', windowIndex: 1 },
+    ];
+
+    for (const fw of FRAMEWORK_LIST) {
+      const bundle = generateProjectBundle(fw.id, stepsWithWindows, {
+        testName: 'Multi Window Flow',
+      });
+      const gherkin = bundle.files
+        .filter((f) => f.layer === 'gherkin')
+        .map((f) => f.content)
+        .join('\n');
+      expect(gherkin).toContain('scrolls to position (0, 500)');
+      expect(gherkin).toContain('screenshot is captured as "payment_view.png"');
+      expect(gherkin).toContain('switches to browser window 2');
+      expect(gherkin).toContain('closes browser window 2');
+      expect(gherkin).toContain('navigates back in browser history');
+      expect(gherkin).toContain('navigates forward in browser history');
+      expect(gherkin).toContain('refreshes the current page');
+      expect(gherkin).toContain('opens a new tab to "https://docs.example.com/help"');
+
+      const allContent = bundle.files.map((f) => f.content).join('\n');
+      expect(allContent).not.toContain(CANARY_PASSWORD);
+      expect(allContent).not.toMatch(/waitForTimeout|time\.sleep|Thread\.sleep|\bSleep\s{4}/);
+    }
+  });
 });
 
 describe('zipBuilder', () => {

@@ -111,12 +111,22 @@ function buildBasePageFile(): GeneratedProjectFile {
     '',
     `import ${JAVA_PKG}.config.TestConfig;`,
     `import ${JAVA_PKG}.locators.ElementLocator;`,
+    'import java.io.IOException;',
+    'import java.io.UncheckedIOException;',
+    'import java.nio.file.Files;',
+    'import java.nio.file.Path;',
+    'import java.nio.file.StandardCopyOption;',
     'import java.time.Duration;',
+    'import java.util.ArrayList;',
     'import java.util.List;',
     'import org.junit.jupiter.api.Assertions;',
     'import org.openqa.selenium.By;',
+    'import org.openqa.selenium.JavascriptExecutor;',
+    'import org.openqa.selenium.OutputType;',
+    'import org.openqa.selenium.TakesScreenshot;',
     'import org.openqa.selenium.WebDriver;',
     'import org.openqa.selenium.WebElement;',
+    'import org.openqa.selenium.WindowType;',
     'import org.openqa.selenium.interactions.Actions;',
     'import org.openqa.selenium.support.ui.ExpectedConditions;',
     'import org.openqa.selenium.support.ui.Select;',
@@ -134,6 +144,53 @@ function buildBasePageFile(): GeneratedProjectFile {
     '',
     '  public void navigate(String url) {',
     '    driver.get(url);',
+    '  }',
+    '',
+    '  public void goBack() {',
+    '    driver.navigate().back();',
+    '  }',
+    '',
+    '  public void goForward() {',
+    '    driver.navigate().forward();',
+    '  }',
+    '',
+    '  public void reload() {',
+    '    driver.navigate().refresh();',
+    '  }',
+    '',
+    '  public void scrollTo(int x, int y) {',
+    '    ((JavascriptExecutor) driver).executeScript("window.scrollTo(arguments[0], arguments[1]);", x, y);',
+    '  }',
+    '',
+    '  public void captureScreenshot(String filename) {',
+    '    try {',
+    '      Files.createDirectories(Path.of("screenshots"));',
+    '      Files.copy(',
+    '          ((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE).toPath(),',
+    '          Path.of("screenshots", filename),',
+    '          StandardCopyOption.REPLACE_EXISTING',
+    '      );',
+    '    } catch (IOException e) {',
+    '      throw new UncheckedIOException("Failed to save screenshot: " + filename, e);',
+    '    }',
+    '  }',
+    '',
+    '  public void openNewTab(String url) {',
+    '    driver.switchTo().newWindow(WindowType.TAB);',
+    '    driver.get(url);',
+    '  }',
+    '',
+    '  public void switchWindow(int index) {',
+    '    wait.until(d -> d.getWindowHandles().size() > index);',
+    '    driver.switchTo().window(new ArrayList<>(driver.getWindowHandles()).get(index));',
+    '  }',
+    '',
+    '  public void closeWindow() {',
+    '    driver.close();',
+    '    if (!driver.getWindowHandles().isEmpty()) {',
+    '      List<String> handles = new ArrayList<>(driver.getWindowHandles());',
+    '      driver.switchTo().window(handles.get(handles.size() - 1));',
+    '    }',
     '  }',
     '',
     '  private void withFrames(List<String> frameXPaths, Runnable action) {',
@@ -244,7 +301,17 @@ function buildPageObjectFile(page: PageModel): GeneratedProjectFile {
   const emitted = new Set<string>();
 
   for (const item of page.steps) {
-    if (item.step.type === 'navigate') {
+    if (
+      item.step.type === 'navigate' ||
+      item.step.type === 'goBack' ||
+      item.step.type === 'goForward' ||
+      item.step.type === 'reload' ||
+      item.step.type === 'scroll' ||
+      item.step.type === 'screenshot' ||
+      item.step.type === 'openNewTab' ||
+      item.step.type === 'switchWindow' ||
+      item.step.type === 'closeWindow'
+    ) {
       continue;
     }
     if (emitted.has(item.actionCamel)) {
@@ -358,6 +425,28 @@ function buildWorkflowFile(
       lines.push(
         `    ${item.pageSlug}.navigate(${quoteJavaString(item.step.url ?? 'about:blank')});`
       );
+    } else if (item.step.type === 'goBack') {
+      lines.push(`    ${item.pageSlug}.goBack();`);
+    } else if (item.step.type === 'goForward') {
+      lines.push(`    ${item.pageSlug}.goForward();`);
+    } else if (item.step.type === 'reload') {
+      lines.push(`    ${item.pageSlug}.reload();`);
+    } else if (item.step.type === 'scroll') {
+      const x = Math.round(item.step.scrollX ?? 0);
+      const y = Math.round(item.step.scrollY ?? 0);
+      lines.push(`    ${item.pageSlug}.scrollTo(${x}, ${y});`);
+    } else if (item.step.type === 'screenshot') {
+      const filename = item.step.value?.trim() || 'screenshot.png';
+      lines.push(`    ${item.pageSlug}.captureScreenshot(${quoteJavaString(filename)});`);
+    } else if (item.step.type === 'openNewTab') {
+      lines.push(
+        `    ${item.pageSlug}.openNewTab(${quoteJavaString(item.step.url ?? 'about:blank')});`
+      );
+    } else if (item.step.type === 'switchWindow') {
+      const idx = Math.max(0, Math.round(item.step.windowIndex ?? 0));
+      lines.push(`    ${item.pageSlug}.switchWindow(${idx});`);
+    } else if (item.step.type === 'closeWindow') {
+      lines.push(`    ${item.pageSlug}.closeWindow();`);
     } else {
       const passesValue =
         !item.step.isSensitive &&

@@ -15,6 +15,7 @@ export type SidePanelToBackgroundMessage =
   | { type: 'RESUME_RECORDING' }
   | { type: 'STOP_RECORDING' }
   | { type: 'SET_ASSERT_MODE'; enabled: boolean }
+  | { type: 'ADD_SCREENSHOT_STEP'; name?: string }
   | { type: 'CLEAR_STEPS' }
   | { type: 'UPDATE_STEP'; step: RecordedStep }
   | { type: 'DELETE_STEP'; stepId: string }

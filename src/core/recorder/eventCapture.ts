@@ -8,6 +8,8 @@ import { normalizeSpace } from '../../utils/stringEscape';
 import { HighlightOverlay, isRecorderUiTarget } from './highlightOverlay';
 
 const INPUT_DEBOUNCE_MS = 400;
+const SCROLL_DEBOUNCE_MS = 400;
+const SCROLL_MIN_DELTA_PX = 40;
 const SPECIAL_KEYS = new Set(['Enter', 'Escape', 'Tab']);
 const NON_TEXT_INPUT_TYPES = new Set([
   'checkbox',
@@ -117,6 +119,9 @@ export class EventCaptureEngine {
   private active = false;
   private assertMode = false;
   private pendingInput: PendingInputState | null = null;
+  private pendingScrollTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastScrollX = 0;
+  private lastScrollY = 0;
   private lastEmittedFillValues = new WeakMap<Element, string>();
   private hoverRafId: number | null = null;
   private lastHoverElement: Element | null = null;
@@ -131,6 +136,8 @@ export class EventCaptureEngine {
       return;
     }
     this.active = true;
+    this.lastScrollX = Math.round(window.scrollX);
+    this.lastScrollY = Math.round(window.scrollY);
     this.overlay.mount();
 
     document.addEventListener('click', this.onClick, { capture: true });
@@ -154,6 +161,7 @@ export class EventCaptureEngine {
 
   public stop(): void {
     this.flushPendingInput();
+    this.flushPendingScroll();
 
     if (!this.active) {
       this.overlay.unmount();
@@ -192,6 +200,37 @@ export class EventCaptureEngine {
       pending.isSensitive,
       pending.composedPath
     );
+  }
+
+  public flushPendingScroll(): void {
+    if (this.pendingScrollTimer === null) {
+      return;
+    }
+    clearTimeout(this.pendingScrollTimer);
+    this.pendingScrollTimer = null;
+
+    if (window !== window.top) {
+      return;
+    }
+
+    const x = Math.round(window.scrollX);
+    const y = Math.round(window.scrollY);
+    const dx = Math.abs(x - this.lastScrollX);
+    const dy = Math.abs(y - this.lastScrollY);
+
+    if (dx < SCROLL_MIN_DELTA_PX && dy < SCROLL_MIN_DELTA_PX) {
+      return;
+    }
+
+    this.lastScrollX = x;
+    this.lastScrollY = y;
+    this.emitStep({
+      id: createStepId(),
+      timestamp: Date.now(),
+      type: 'scroll',
+      scrollX: x,
+      scrollY: y,
+    });
   }
 
   private emitFillStep(
@@ -285,7 +324,8 @@ export class EventCaptureEngine {
 
     const target = resolveClickableTarget(element);
 
-    // Flush pending input if user clicked outside the currently active input
+    // Flush pending input and scroll before click
+    this.flushPendingScroll();
     if (this.pendingInput && this.pendingInput.element !== target) {
       this.flushPendingInput();
     }
@@ -522,5 +562,17 @@ export class EventCaptureEngine {
     }
     this.overlay.hide();
     this.lastHoverElement = null;
+
+    if (this.assertMode || window !== window.top) {
+      return;
+    }
+
+    if (this.pendingScrollTimer !== null) {
+      clearTimeout(this.pendingScrollTimer);
+    }
+
+    this.pendingScrollTimer = setTimeout(() => {
+      this.flushPendingScroll();
+    }, SCROLL_DEBOUNCE_MS);
   };
 }
